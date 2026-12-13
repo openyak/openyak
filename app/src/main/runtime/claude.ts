@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { claudeHostOptions } from '../agent-host-profiles.ts'
+import { TeamTurn } from './team.ts'
+import { claudeTeamOptions } from './team-claude.ts'
 import {
   query,
   type Query,
@@ -45,6 +47,7 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
   }
 }
 export class ClaudeDriver implements NativeDriver {
+  private team?: TeamTurn
   private sdk: Query | null = null
   private input = new InputQueue()
   private sessionId = ''
@@ -65,6 +68,7 @@ export class ClaudeDriver implements NativeDriver {
     this.sink = sink
   }
   async open(p: OpenParams) {
+    if (p.team && p.sessionId) throw new Error('Team attempts cannot resume a provider session')
     this.sessionId = p.sessionId || randomUUID()
     this.values = p.config ?? {}
     const options: Options = {
@@ -152,6 +156,14 @@ export class ClaudeDriver implements NativeDriver {
       },
       stderr: (data) => process.stderr.write(data),
     }
+    if (p.team) {
+      this.team = new TeamTurn(p.team, this.sink)
+      // Do not inherit Chrome, host MCP, user hooks, broad permission modes
+      // or the regular Claude Code tool preset from a legacy chat.
+      delete options.extraArgs
+      delete options.settings
+      Object.assign(options, claudeTeamOptions(p.cwd, this.team))
+    }
     this.sdk = query({ prompt: this.input, options })
     void this.consume()
     const init = await this.sdk.initializationResult()
@@ -229,6 +241,7 @@ export class ClaudeDriver implements NativeDriver {
     ])
   }
   async configure(id: string, value: unknown) {
+    if (this.team) throw new Error('Team runtime settings are fixed for this attempt')
     if (this.pending) throw new Error('Message is running')
     if (id === 'model') {
       if (!this.models.some((m) => m.value === value))
@@ -254,6 +267,7 @@ export class ClaudeDriver implements NativeDriver {
   async prompt(blocks: ObjectValue[]): Promise<ObjectValue> {
     if (this.failure) throw this.failure
     if (this.pending) throw new Error('A message is already running')
+    this.team?.begin()
     this.parts.clear()
     this.cancelled = false
     this.streamMessageId = ''
@@ -288,7 +302,7 @@ export class ClaudeDriver implements NativeDriver {
         content: content as unknown as SDKUserMessage['message']['content'],
       },
     })
-    return completion
+    return completion.finally(() => this.team?.end())
   }
   private put(key: string, part: Part) {
     this.parts.set(key, part)
@@ -400,7 +414,7 @@ export class ClaudeDriver implements NativeDriver {
             modelUsage: m.modelUsage,
             cost: m.total_cost_usd,
           })
-          if (m.is_error && !this.cancelled)
+          if ((m.is_error || (this.team && m.subtype !== 'success')) && !this.cancelled)
             this.pending?.reject(
               new Error(
                 Array.isArray(m.errors)
@@ -411,7 +425,8 @@ export class ClaudeDriver implements NativeDriver {
           else
             this.pending?.resolve({
               stopReason: this.cancelled ? 'cancelled' : 'end_turn',
-              _meta: { usage: m.usage, modelUsage: m.modelUsage },
+              _meta: { usage: m.usage, modelUsage: m.modelUsage,
+                ...(this.team ? { cost: m.total_cost_usd } : {}) },
             })
           this.pending = null
         }
@@ -492,10 +507,12 @@ export class ClaudeDriver implements NativeDriver {
     })
   }
   async cancel() {
+    this.team?.end()
     this.cancelled = true
     await this.sdk?.interrupt()
   }
   close() {
+    this.team?.end()
     this.input.close()
     this.sdk?.close()
   }

@@ -1,10 +1,22 @@
 # OpenYak Context
 
-OpenYak is one chat served by the AI agents on your computer, organized as
-Project → Task → Chat. This file is the canonical glossary. Use these terms exactly;
-avoid the listed aliases.
+The desktop opens a Project and its Team. Users talk to a Bot and can assign
+Goals. Tasks and provider sessions are internal. The old Project → Task → Chat
+interface is available only to isolated compatibility tests.
 
-**Project**: A directory on disk that agents run in. _Avoid_: workspace, repo, folder.
+**Project**: A named local source directory, selected by the user or managed by OpenYak.
+A Project owns its Team and Goals. Older Projects may also contain legacy Tasks.
+
+**Team**: The Project's reporting structure, assignments and shared settings.
+
+**Bot**: A persistent member of a Team. A Bot has a role, an optional manager, a
+configured runtime and optional notes. Several Bots may use the same Agent.
+
+**Goal**: An explicit assignment to a Bot. Its owner reports the outcome. Core
+tracks delegated work, decisions, reviews and the goal's working copy.
+
+**Attempt**: One internal execution for a Bot, backed by a single-use Task.
+The user can work with Bots without selecting an Attempt or Agent session.
 
 **Task**: A bounded piece of work inside a Project. Owns exactly one Chat. _Avoid_:
 session, thread, ticket.

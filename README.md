@@ -1,109 +1,86 @@
-<p align="center"><img src="brandkit/banners/readme-dark.png" alt="OpenYak — One chat. Every agent." /></p>
+<p align="center"><img src="brandkit/banners/team-en.png" width="100%" alt="OpenYak · One chat. A whole team." /></p>
 
 <p align="center">
-  <a href="README.zh-CN.md">简体中文</a> · <a href="#run-locally">Run locally</a> · <a href="docs/native-agent-runtime.md">Runtime architecture</a> · <a href="CONTRIBUTING.md">Contribute</a>
-</p>
-<p align="center">
-  <img src="https://img.shields.io/badge/status-v2%20alpha-orange?style=flat-square" alt="v2 alpha" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0" /></a>
+  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-**Your agents. Your conversation. One desktop workspace.**
+**OpenYak is a desktop app for managing a team of AI Bots.** Tell Maya, your project lead, what you need. She proposes a team, delegates work and brings the result back for you to try. Alex, your secretary, keeps track of progress and flags decisions that need your attention.
 
-OpenYak is a local desktop GUI for Codex and Claude Code. Keep the conversation, inspect the files, and work alongside your agent in a shared browser—without making the terminal your workspace.
+<p align="center"><img src="docs/images/en/team-lead.png" width="100%" alt="Maya delivers a milk order calculator in chat. Riley has approved it independently and both work items are complete." /></p>
 
-> **This is v2, on `main`, and still alpha.** The original v1 is preserved on [`legacy/v1`](https://github.com/openyak/openyak/tree/legacy/v1) and in the [v1.5.0 release](https://github.com/openyak/openyak/releases/tag/v1.5.0). OpenYak integrates supported runtime interfaces; it does not reproduce every private feature of Codex Desktop or Claude Desktop.
+<p align="center"><sub>v2.0.0-alpha.1 · Apple silicon · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
 
-## See the work, not just the answer
+## One coffee shop, three messages, two deliveries
 
-![Dark-mode chat beside a rendered Markdown report](docs/images/workbench-dark.png)
+Click **Create project** and name it *Corner Coffee*. Send all three messages to Maya. Along the way, review the plan and approve each assignment right in the conversation.
 
-*Real OpenYak v2, dark mode. The fictional Orbit project is isolated demo data; Codex generated the report during capture.*
+### 1. Describe the problem
 
-- **A conversation that stays yours.** Projects, tasks, and transcripts live locally. Switch providers within a task; OpenYak replays conversation context, not a provider's private internal state.
-- **Native runtimes by default.** Codex App Server and Claude Agent SDK drive the agents. ACP remains an explicit compatibility option.
-- **Files you can actually open.** Persistent tabs for Markdown, HTML, PDF, DOCX, and syntax-highlighted code.
-- **Visible progress and decisions.** Streaming activity, runtime-reported subagents, scoped approvals, and structured questions.
-- **A browser you can share.** Watch the agent, take control of the same page, then return control.
-- **A desktop home.** Light and dark appearance, resizable workbench panels, a macOS Dock icon, and a menu-bar shortcut.
+> We calculate milk orders by hand. Can your team build an offline tool?
 
-## Files are part of the conversation
+Maya suggests bringing in Sam to check the math and Riley to review the calculator independently. Ask her to adjust the plan or select **Approve changes** to save the team and project brief together. Open **Team** to see who reports to whom.
 
-![HTML dashboard rendered alongside the conversation and Markdown tab](docs/images/artifacts-dark.png)
+![Alex and Maya report to the owner. Sam and Riley report to Maya.](docs/images/en/team-tree.png)
 
-Open file references directly from a response. Read Markdown as a document, preview sandboxed HTML, view PDFs and DOCX documents, or inspect code with highlighting and line numbers. Opening another file keeps existing tabs available.
+<details>
+<summary>See the proposed roles and project brief</summary>
 
-The runtime boundary normalizes supported structured artifact and file outputs; the frontend does not need to guess tool names or turn arbitrary code blocks into artifacts. Ordinary file references are resolved through a separate file-opening path.
+![Maya's proposal before the owner approves the two new roles](docs/images/en/team-plan.png)
 
-*The dashboard above is a hand-authored fixture rendered by the real app—not a generated screenshot or a claim that the agent built the dashboard.*
+</details>
 
-## Pick the runtime, keep the workspace
+### 2. Give the team a test case
 
-![Agent and model selector in the dark-mode app](docs/images/providers-dark.png)
+> We need 18 bottles plus 4 spare. We have 7. How many cases of 6?
 
-Use your existing provider authentication. Choose the models and session options the runtime exposes, without copying private Desktop system prompts into OpenYak.
+Check the lead and reviewer, then click **Confirm assignment**. The shop needs 15 more bottles, so the answer is **3 cases**. Maya delivers an offline calculator in chat. Choose **Preview** to try a different stock level or **Export** to save the file for the morning shift.
 
-| Provider | Default integration | Optional compatibility path |
-| --- | --- | --- |
-| Codex | Native App Server over stdio | Codex ACP adapter |
-| Claude Code | Claude Agent SDK driving its CLI | Claude ACP adapter |
+### 3. Ask for the next version
 
-Model availability, usage limits, and provider features depend on your account and installed runtime versions. OpenYak does not supply model access.
+> Make a copy for Harbor Coffee. Change only the shop name and keep the original.
 
-## Browse together
+Reopening OpenYak brings you back to your last project and its default contact. Projects created with just a name pick up from the latest eligible file delivery. Each version stays available. Choose **Continue from this version** to branch from an earlier one. Projects linked to a local folder start from that folder by default.
 
-![Shared browser with the Orbit dashboard and user control enabled](docs/images/browser-dark.png)
+<details>
+<summary>See both reviewed versions in the same conversation</summary>
 
-The shared browser uses Playwright MCP and a dedicated Chrome session. The agent and the user operate the same page. Taking control blocks new agent browser actions and waits for in-flight work; resuming returns browser access without sending another chat prompt.
+![Separate Corner Coffee and Harbor Coffee deliveries with review notes, previews and exports](docs/images/en/team-revision.png)
 
-The panel uses lossless HiDPI frames. It is a shared remote view, not an embedded native browser or a promise of 60 fps. The pictured flow was exercised through Codex in the real GUI. External computer-use tools and native desktop control are separate capabilities; this screenshot does not certify those integrations.
+</details>
 
-Read the [shared-browser architecture and boundaries](docs/shared-browser.md).
+These are real desktop captures of a fictional project. A local script supplies the Bot replies and sample HTML. OpenYak runs the delegation, review workflow and versioning. The script opens both pages and tests full stock, a one-bottle shortage and an empty field. [Reproduce the screenshots](docs/images/README.md).
+
+## Stay on top of the work
+
+- **Ask what needs attention.** Try “What hasn't been tested?” or open **Decisions** for pending questions. Asking for a status update leaves the assignment in place.
+- **Set up reports in chat.** Ask Alex to have Maya report every Monday at 9 a.m. Once you confirm the schedule, reports appear in Maya's chat and use model quota. The initial greeting and local status alerts use no model calls.
+- **Know what gets shared.** Bots work in separate copies. OpenYak leaves the source folder intact. Everyone on the project can read its confirmed brief, so keep secrets out of it. Conversations are stored locally. Inference can send data to the model provider.
 
 ## Run locally
 
-Prerequisites: **Node 26**, **Rust 1.90** (`mise install` installs the pinned toolchains), and an existing [Codex](https://github.com/openai/codex) and/or [Claude Code](https://code.claude.com/docs/en/overview) sign-in. Install Google Chrome to use the shared browser.
+[Download OpenYak for Apple silicon](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg) or [get the ZIP and SHA-256 checksums](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1). Open the DMG and drag OpenYak to Applications. This alpha is ad hoc signed and has not been notarized by Apple. macOS may block the downloaded app. You can also [build it locally](docs/packaging.md).
+
+The app bundles Codex CLI, uses your [local sign-in](docs/packaging.md#sign-in-and-choose-a-language) and keeps projects separate from the development build.
+
+For development, use Node 26, Rust 1.90 or newer and a [Codex](https://github.com/openai/codex) sign-in. Run `mise install` in the checkout to use the pinned toolchains.
 
 ```bash
 git clone https://github.com/openyak/openyak.git
 cd openyak
-npm install
+npm ci
+# Skip the next line if already signed in
+./node_modules/.bin/codex login
 npm run dev
 ```
 
-This builds the Rust core and launches Electron with hot reload. Agent dependencies are pinned in the app; authentication remains yours. `OPENYAK_CODEX_BIN` and `OPENYAK_CLAUDE_BIN` can select compatible local CLI binaries—see the [runtime documentation](docs/native-agent-runtime.md).
+This builds the Rust core and launches Electron. For a fresh OpenYak profile, use `OPENYAK_DATA_DIR="$(mktemp -d)" npm run dev`. This still uses your local Codex configuration.
 
-For an isolated test instance, set `OPENYAK_DATA_DIR` to a new, empty directory. To opt into ACP, use `OPENYAK_AGENT_TRANSPORT=acp`; native host integrations such as the shared browser are not automatically available on that path.
+New profiles start in English. To switch to Simplified Chinese, open **OpenYak settings → Language**, choose the language and reopen the app. Existing project content stays in its original language.
 
-## Under the hood
+## Development
 
-```text
-app/   Electron + React — chat, file workbench, native workers, host integrations
-core/  Rust + SQLite   — projects, tasks, transcripts, normalized runtime events
-docs/                  — architecture, contracts, and integration boundaries
-```
+The [desktop app](app/) uses Electron and React. The [core](core/) manages projects, teams and deliveries with Rust and SQLite. Run `npm run check` for tests, type checks and lint. To report a problem, include what you asked the team to do and what happened. See [Contributing](CONTRIBUTING.md).
 
-OpenYak stores its conversation data locally. That does not mean offline inference: provider requests and browser navigation can use the network.
+[Architecture](docs/architecture.md) · [App/Core protocol](docs/core-protocol.md) · [Native runtime](docs/native-agent-runtime.md) · [Brand assets and posters](brandkit/README.md)
 
-See the [native runtime design](docs/native-agent-runtime.md), [app/core protocol](docs/core-protocol.md), and [screenshot provenance and reproduction guide](docs/images/README.md).
-
-For logos, banners and visual guidelines, start with the [OpenYak brandkit](brandkit/README.md).
-
-### Alpha boundaries
-
-Packaged installers, broader agent support, and Linux/Windows GUI validation are still work in progress. Runtime-reported subagents are not a complete workflow-orchestration UI. Claude integration exists, but the browser screenshots here validate Codex, not a Claude browser acceptance run. Private Desktop-only tools and full computer-use parity are not guaranteed.
-
-## Contribute
-
-Try a real task, switch agents, inspect the output, and tell us what breaks. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-```bash
-npm run check
-npm run build
-```
-
-The [v2 CI workflow](docs/ci.md) checks runtime contracts, production builds, and real desktop/browser regressions without paid model calls. Documentation-only changes skip the heavy checks.
-
-## License
-
-[Apache-2.0](LICENSE).
+For v1, see the [legacy/v1 branch](https://github.com/openyak/openyak/tree/legacy/v1) and [v1.5.0 source](https://github.com/openyak/openyak/tree/v1.5.0).

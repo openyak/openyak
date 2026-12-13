@@ -2,7 +2,7 @@
 mod native;
 pub use native::RuntimeSpec;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -128,12 +128,18 @@ pub struct SessionProfile {
 #[derive(Default)]
 pub struct AgentPool {
     runtimes: HashMap<String, RuntimeSpec>,
+    /// The desktop sends its full provider selection. Only standalone Core
+    /// instances may discover additional adapters on PATH.
+    configured_only: bool,
     /// Adapter launch config per agent id, as handed to core by the app.
     adapters: HashMap<String, AcpAgentConfig>,
     /// ACP session additions per agent id, supplied by the desktop host.
     session_profiles: HashMap<String, SessionProfile>,
     handles: Mutex<HashMap<(String, String), Handle>>,
     next_generation: Mutex<u64>,
+    // Keep the lease until the native worker exits, even after drop_task has
+    // closed its command channel. Team task IDs are single-use.
+    team_workers: Mutex<HashSet<String>>,
 }
 
 /// How long a config change may take before the app is told the agent did not answer.
@@ -141,6 +147,33 @@ const SET_CONFIG_TIMEOUT: Duration = Duration::from_secs(30);
 const SET_CONFIG_TIMED_OUT: &str = "agent did not answer in time";
 
 impl AgentPool {
+    pub(crate) fn team_workers(&self) -> HashSet<String> {
+        self.team_workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn team_engines(&self) -> Vec<String> {
+        ["codex", "claude", "custom"]
+            .into_iter()
+            .filter(|id| self.runtimes.contains_key(*id))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub fn configured_only(mut self) -> Self {
+        self.configured_only = true;
+        self
+    }
+
+    pub fn allows_chat(&self, id: &str) -> bool {
+        is_known(id)
+            && (!self.configured_only
+                || self.runtimes.contains_key(id)
+                || self.adapters.contains_key(id))
+    }
+
     pub fn with_runtimes(mut self, runtimes: HashMap<String, RuntimeSpec>) -> Self {
         self.runtimes = runtimes;
         self
@@ -161,6 +194,9 @@ impl AgentPool {
         if let Some(c) = self.adapters.get(agent) {
             return Some(c.clone());
         }
+        if self.configured_only {
+            return None;
+        }
         let s = spec(agent)?;
         let path = s.adapters.iter().find_map(|a| which::which(a).ok())?;
         Some(AcpAgentConfig::new(path))
@@ -169,6 +205,7 @@ impl AgentPool {
     pub fn list(&self) -> Vec<AgentInfo> {
         SPECS
             .iter()
+            .filter(|s| self.allows_chat(s.id))
             .map(|s| {
                 if let Some(runtime) = self.runtimes.get(s.id) {
                     return AgentInfo {
@@ -237,6 +274,12 @@ impl AgentPool {
                 cancel: cancel_tx,
             },
         );
+        if crate::team::is_internal(task_id) {
+            self.team_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(task_id.to_owned());
+        }
         drop(handles);
 
         let conn = Connection {
@@ -251,6 +294,13 @@ impl AgentPool {
         tokio::spawn(async move {
             conn.run(commands_rx, cancel_rx).await;
             let ctx = conn.ctx.clone();
+            if crate::team::is_internal(&key.0) {
+                ctx.agents
+                    .team_workers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&key.0);
+            }
             let mut handles = ctx.agents.handles.lock().unwrap_or_else(|e| e.into_inner());
             if handles
                 .get(&key)
@@ -1293,7 +1343,11 @@ fn finish_message(
     if let Some(m) = meta {
         params["_meta"] = json!(m);
     }
-    ctx.out.notify("chat.done", params);
+    if crate::team::is_internal(task_id) {
+        crate::team::finished(ctx, task_id, &params);
+    } else {
+        ctx.out.notify("chat.done", params);
+    }
 }
 
 /// The `permission.request` params: a title and the options for the app's prompt, plus the

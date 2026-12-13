@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenYak · 项目团队交互原型</title>
+<link rel="icon" href="../brandkit/logos/app-icon-1024.png">
+<style>
+:root{--ink:#18181b;--sub:#62626a;--edge:#e6e7eb;--blue:#006c9c;--sky:#e5f1f8;--green:#177253;--amber:#925015;--muted:#f7f7f8;--soft:#f2f3f5;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft Yahei",sans-serif;color:var(--ink);background:white}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ol,ul,fieldset{margin:0;padding:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid transparent;border-radius:9px;padding:7px 11px;background:transparent;line-height:1.5;text-align:left;transition:background-color .16s,border-color .16s,transform .16s}
+button:hover{background:#eaecef}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #0177aa;outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+svg{height:18px;width:18px;flex:none;display:block;stroke-width:1.7}
+strong,b,h2,h3{font-weight:620}
+h1{font-size:17px;font-weight:650;line-height:1.45}
+h2{font-size:19px;line-height:1.5;letter-spacing:-.015em}
+p+p{margin-top:9px}
+small,.sub{font-size:13px;color:var(--sub);font-weight:400}
+.row,.title,.brand,.nav,.person,.act,.lab,.line{display:flex;align-items:center;gap:10px}
+.row,.title{justify-content:space-between}
+.act{gap:8px;flex-wrap:wrap}
+.stack{display:grid;gap:12px}
+.fill{flex:1;min-width:0}
+.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.right{margin-left:auto}
+.skip{position:fixed;top:-100px;left:12px;z-index:99;background:white;color:var(--blue);padding:12px}
+.skip:focus{top:12px}
+.primary,.primary:hover{background:var(--blue);color:white}
+.primary:hover{background:#00547c}
+.outline{background:white;border-color:#dcdee3}
+.outline:hover{background:#f7fafc;border-color:#c4ced6}
+.link{color:var(--blue);font-size:13px;padding:6px 8px}
+.link:hover{background:var(--sky)}
+.icon{padding:7px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.6;border-radius:7px;background:var(--soft);color:#575860;padding:2px 7px;white-space:nowrap}
+.wait{color:var(--amber);background:#fff1d7}
+.ok{color:var(--green);background:#e7f5ed}
+.live{color:var(--blue);background:var(--sky)}
+#shell{display:grid;height:100vh;height:100dvh;grid-template-columns:256px minmax(0,1fr) 310px;overflow:hidden}
+aside{min-height:0;display:flex;flex-direction:column;background:var(--muted);border-right:1px solid var(--edge)}
+.brand{padding:18px 20px 22px;gap:8px;letter-spacing:-.02em;font-size:18px;font-weight:680}
+.brand img{width:34px;height:34px}
+.brand .pill{margin-left:auto;background:#ececef;letter-spacing:normal}
+nav{flex:1;min-height:0;overflow-y:auto;padding:0 13px}
+.lab{font-size:12px;color:var(--sub);font-weight:520;padding:0 8px 7px}
+.select{position:relative;display:flex;align-items:center;gap:6px;margin:0 2px 16px}
+.select svg{pointer-events:none;position:absolute;left:11px}
+.select svg:last-child{right:10px;left:auto}
+.select select{font-weight:600;appearance:none;min-width:0;width:100%;padding:10px 30px 10px 38px;background:white;border:1px solid #dddfe3;border-radius:9px;box-shadow:0 1px 2px #00000006}
+.nav{justify-content:flex-start;font-weight:490;width:100%;padding:9px 11px;min-height:42px;gap:11px}
+.nav.active,.tree .nav.active{background:#dfeef6;color:#005f8b}
+.badge{margin-left:auto;background:#ffeda3;color:#604405;padding:0 7px;border-radius:6px;font-weight:650;font-size:12px}
+.team{margin:20px 5px 5px 9px;color:var(--sub);font-size:13px;font-weight:540}
+.tree,.tree ul{list-style:none}
+.tree ul{border-left:1px solid #dedee2;margin-left:19px;padding-left:6px}
+.tree .nav{padding:9px 8px;gap:9px;min-height:47px}
+.nav small{font-size:12px}
+.face{flex:none;display:inline-grid;place-items:center;font-size:13px;font-weight:600;width:29px;height:29px;line-height:1;border-radius:10px;background:var(--tone);color:var(--fg)}
+.big{width:38px;height:38px;border-radius:12px;font-size:17px}
+.add{color:var(--sub);margin:6px 0}
+.sidefoot{border-top:1px solid var(--edge);margin:8px 14px 0;padding:11px 0 15px}
+.sidefoot small{display:block;padding:5px 10px;color:var(--sub);font-size:12px}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+header{min-height:78px;padding:14px clamp(17px,2.4vw,38px);border-bottom:1px solid var(--edge)}
+.title{justify-content:flex-start}
+.title .person{gap:12px}
+.title small{font-size:12px;display:block}
+.title h1,.line b,.nav span{overflow-wrap:anywhere}
+.middle{flex:1;overflow:auto;min-height:0;scrollbar-width:thin}
+.wrap{max-width:756px;padding:clamp(20px,3vw,44px) clamp(20px,3.2vw,52px);margin:auto}
+.flow{display:flex;flex-direction:column;gap:26px;overflow-wrap:anywhere}
+.msg{font-size:15px;line-height:1.8}
+.me{align-self:flex-end;max-width:86%;background:var(--soft);border-radius:18px 18px 5px 18px;padding:13px 18px}
+.they{display:flex;gap:12px;align-items:flex-start}
+.they .body{min-width:0;flex:1}
+.by{display:flex;align-items:center;gap:9px;font-size:14px;margin:2px 0 6px}
+.box{border:1px solid var(--edge);border-radius:15px;padding:20px;background:#fff}
+.choice{margin-top:18px;box-shadow:0 3px 12px #1d283309}
+.box .kicker{font-size:13px;font-weight:580;margin-bottom:10px;color:var(--sub)}
+.choice h2{font-size:17px}
+.choice p,.choice small{display:block;margin:7px 0 16px;font-size:14px;color:#50545b}
+.choice button{font-size:14px}
+.choice .line svg{color:var(--amber)}
+.choice .line{font-weight:580}
+.chatfoot{padding:15px clamp(20px,3.2vw,52px) 22px;max-width:756px;width:100%;margin:auto;box-shadow:0 -15px 25px white;z-index:1}
+.prompt{border:1px solid #dadde2;border-radius:18px;box-shadow:0 2px 8px #18223909;padding:13px 14px 11px}
+.prompt .row{gap:6px}
+.prompt select{flex:1;min-width:0;width:100%;border:0;background:white;font-size:15px;padding:7px 0}
+.prompt small{font-size:12px;margin-left:4px}
+.prompt .primary{padding:8px 10px}
+.prompt .primary svg{width:20px;height:20px}
+.rail{border-left:1px solid var(--edge);overflow-y:auto;min-height:0;padding:26px 24px;scrollbar-width:thin}
+.rail h3{font-size:14px}
+.rail h2{margin-top:22px;font-size:20px}
+.rail p{font-size:14px;margin:6px 0;color:#52565c;overflow-wrap:anywhere}
+.rail hr,.sheet hr{border:0;border-top:1px solid var(--edge);margin:24px 0}
+.steps{list-style:none;margin-top:20px}
+.steps li{position:relative;display:flex;align-items:flex-start;gap:10px;padding-bottom:21px}
+.steps li:last-child{padding-bottom:0}
+.steps li:not(:last-child):before{content:"";position:absolute;left:10px;top:24px;bottom:3px;width:1px;background:#e3e5e8}
+.steps small{display:block;margin-top:3px;font-size:12px}
+.dot{border:1px solid #d8dce1;background:white;color:#797f85;display:flex;align-items:center;justify-content:center;flex:none;width:21px;height:21px;border-radius:50%;font-size:11px}
+.dot.done{background:#def2e6;color:var(--green);border-color:transparent}
+.dot.done svg{width:14px;height:14px;stroke-width:2.4}
+.dot.now{border-color:var(--blue);color:var(--blue);background:#f2fbff;font-weight:650}
+.steps .later{color:var(--sub)}
+.wide{width:100%;margin-top:12px}
+.limit{margin-top:24px;padding:13px 14px;border-radius:10px;background:#f7f8fa;font-size:13px;display:flex;align-items:center;gap:8px;color:#52565c}
+.limit svg{flex:none}
+.sheet h2{font-size:25px;margin-bottom:12px}
+.sheet{overflow-wrap:anywhere}
+.sheet .box{margin:20px 0}
+.sheet .person{gap:12px}
+.sheet .row{flex-wrap:wrap;margin:12px 0}
+.sheet p{margin:7px 0 14px}
+.sheet .act{margin-top:18px}
+dialog{border:1px solid var(--edge);padding:0;border-radius:18px;box-shadow:0 18px 74px #1018202e;max-width:min(520px,94vw);width:100%;max-height:90dvh;color:inherit}
+dialog::backdrop{background:#10182046}
+.modal{padding:24px;overflow-wrap:anywhere}
+.modal>.row{margin-bottom:15px}
+.modal h2{font-size:19px}
+.modal p{margin:8px 0 12px}
+.modal .line{align-items:flex-start;margin:12px 0}
+.modal .line svg{margin-top:2px;color:var(--green)}
+.modal label{display:grid;gap:4px;font-weight:550}
+.modal input,.modal textarea,.modal select{width:100%;min-width:0;padding:9px 10px;border:1px solid #d8dbe0;border-radius:8px;background:white;font-weight:400}
+.modal .act{margin-top:12px;justify-content:flex-end}
+.modal .detail{padding:13px 0;border-top:1px solid var(--edge)}
+.modal .detail b{min-width:0;overflow-wrap:anywhere}
+#content:focus{outline:none}
+.detail p{margin:4px 0}
+.mobile,.medium,.veil{display:none}
+@media(max-width:1140px){
+ #shell{grid-template-columns:240px minmax(0,1fr)}
+ .medium{display:inline-flex}
+ .rail{display:none}
+ #shell.showRight .rail{display:block;position:fixed;z-index:4;right:0;top:0;bottom:0;width:min(350px,94vw);background:white}
+ #shell.showRight .veil{display:block;position:fixed;inset:0;background:#12182735;z-index:3}
+}
+@media(max-width:740px){
+ #shell{grid-template-columns:minmax(0,1fr)}
+ aside{display:none}
+ .mobile{display:inline-flex}
+ #shell.showLeft aside{display:flex;position:fixed;z-index:5;left:0;top:0;bottom:0;width:min(305px,92vw)}
+ #shell.showLeft .veil{display:block;position:fixed;inset:0;background:#12182735;z-index:3}
+ header{padding:11px 10px;min-height:65px;gap:5px}
+ .title{gap:5px}.title .person{gap:8px}.title .big{height:31px;width:31px;font-size:14px}
+ .title h1{font-size:15px}.title small{font-size:11px}
+ .wideText{display:none}
+ .msg{font-size:14px}
+ .wrap{padding:22px 17px}
+ .me{max-width:94%}
+ .they>.face{display:none}
+ .choice{padding:16px;margin-top:14px}
+ .choice .act button{flex-grow:1;min-height:44px}
+ .chatfoot{padding:10px 14px 15px}
+ .prompt select{font-size:14px}
+ .flow{gap:18px}
+ .prompt{padding:8px 11px}
+ .medium,.icon,.link,.nav,.modal button,.prompt button{min-width:40px;min-height:44px}
+ .sheet .box{padding:15px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">跳到主区域</a>
+<div id="shell"></div>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = text => String(text).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icons={
+ folder:'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+ down:'m7 10 5 5 5-5', plus:'M12 5v14M5 12h14',menu:'M4 6h16M4 12h16M4 18h16',
+ inbox:'M3 13l3-9h12l3 9v7H3ZM3 13h5l1 3h6l1-3h5', overview:'M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z',
+ reset:'M4 10a8 8 0 1 1 1 7M4 4v6h6', check:'m5 12 4 4 10-10',x:'m6 6 12 12M6 18 18 6',
+ settings:'M4 7h5m4 0h7M4 17h9m4 0h3M9 4h4v6H9ZM13 14h4v6h-4Z',
+ shield:'M12 3 4 6v5q0 7 8 10 8-3 8-10V6Zm-3 9 2 2 4-4',
+ list:'M4 6h.5M4 12h.5M4 18h.5M9 6h11M9 12h11M9 18h11',
+ up:'M12 19V5m-6 6 6-6 6 6',forward:'m10 7 5 5-5 5',
+ people:'M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20v-1a6.5 5 0 0 1 13 0v1M16 5a3 3 0 0 1 0 6m1 3q5 1 5 6'
+};
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+const ui=(action,label,cls='',title='')=>`<button type="button" data-act="${action}" class="${cls}" ${title?'aria-label="'+esc(title)+'" title="'+esc(title)+'"':''}>${label}</button>`;
+const only=(action,name,title,cls='')=>ui(action,icon(name),'icon '+cls,title);
+const projects=[
+ {name:'星舟协作',title:'团队邀请演示',limit:'仅交付演示，禁止上线',request:'这周让客户能邀请同事进团队。给我一个可验收的演示，先别上线。',
+  roster:[['林岚','CTO','对交付负责，协调资源和业务取舍。'],['乔安','PM','明确验收标准，安排开发与独立验证。'],['陈栩','开发','实现邀请流程，修复验证中发现的问题。'],['叶青','QA','独立验证候选版本，列出未通过的场景。']],
+  plan:'我来负责交付。开发和独立验收由团队协调，需要你决定产品规则时我会来问你。',update:'邀请链接已经可以用了。QA 发现重复点击会占两个席位，开发正在修复。这个问题团队会处理。',
+  decision:'邀请和过期提醒已经做好。QA 发现的重复占位问题也修好了。还差一条产品规则，需要你定下来。',question:'团队满员时，还允许发邀请吗？',
+  reason:'建议满员时暂停邀请，避免同事收到链接却无法加入。保留邀请则能提前安排入职，等有空位后再加入。',
+  options:['满员时暂停邀请','保留邀请，等有空位'],chosen:['满员时暂停邀请','满员时保留邀请，有空位后可加入'],
+  confirm:'我已把这条规则写入验收标准。开发会更新演示，QA 将在同一个新版本上复验全部场景。',steps:['确认邀请范围','完成邀请与到期提醒','验证席位规则','交付演示'],
+  proof:['有效链接可以加入团队','过期链接提示重新申请','重复点击只占一个席位'],deliver:'查看演示与验收',item:'邀请同事',example:['团队已满。请先增加席位，再发送邀请。','邀请已保留。团队有空位时，受邀人即可加入。'],
+  pm:'链接和到期提醒均已验收。还需确认满员时的规则，确定后开发和 QA 就可以收尾。',
+  dev:'重复点击现在只会占一个席位。满员时的行为还没定，我暂时保留两个方案。',
+  qa:'我在首版连续点了两次，同一人占了两个席位。修复后复测只占一个。满员用例还缺预期结果，我暂时不会签字。',
+  rejected:'同一位同事连续点击两次，席位数从 8 变成了 10。请确保只增加一个席位，再交我复验。',
+  rework:'我在修复重复占位问题，会提交新版本给 QA。',stepNote:'重复占位已修复',done:'邀请演示通过了 4 项验收。重复点击只占一个席位。没有上线。',verify:'新版本已覆盖 4 个场景，QA 全部通过。PM 已验收。'},
+ {name:'周末电台',title:'远程工作访谈提纲',limit:'仅准备提纲，禁止联系嘉宾',request:'准备一期 30 分钟的远程工作访谈。请核实引用，暂时别联系嘉宾。',
+  roster:[['苏禾','主编','把握选题，确认成稿后向你交付。'],['方宁','策划','敲定选题角度、结构和时长。'],['唐言','撰稿','写问题和追问，为引用标记来源。'],['沈真','核查','逐条核对来源与提纲时长。']],
+  plan:'我来交付审阅稿。策划会分配撰写与核查，团队不会联系嘉宾。',update:'初稿分成三个部分。核查员发现一个没有出处的比例，已退给撰稿处理。',
+  decision:'30 分钟的结构已经定了。我们删去了一个无法查证的数字，改成请嘉宾举例。现在需要你选一个开场角度。',question:'开场先聊个人经历，还是团队制度？',
+  reason:'建议从一次真实的远程协作经历切入，更容易让听众代入。先聊制度则更适合管理者。',
+  options:['先聊个人经历','先聊团队制度'],chosen:['从个人经历开场','从团队制度开场'],
+  confirm:'我已记下开场方向。撰稿会更新提纲，核查员再检查引述和时长。',steps:['敲定节目范围','完成三段式初稿','核对开场与引述','交付审阅稿'],
+  proof:['三段合计 30 分钟','每段设有可追问的问题','已去掉无来源的数据'],deliver:'阅读提纲与核查记录',item:'访谈提纲',example:['哪一次远程协作让你最意外？','你们最先改了哪条团队规定？'],
+  pm:'节目已分为 5 分钟开场、15 分钟深入讨论和 10 分钟收尾。还需确认开场角度。',
+  dev:'我把缺少来源的比例改成了请嘉宾举例。开场准备了两个问题，等你选方向。',
+  qa:'没有出处的数字已从提纲删除。现在三段合计 30 分钟，开场定稿后我会再核对一次。',
+  rejected:'这条比例没有可核查的来源。请改成开放式问题，让嘉宾举例。',
+  rework:'我正在重写那段引述，用一段具体经历替代数据。',stepNote:'已移除未核实数字',done:'提纲已通过 4 项核查，全长 30 分钟。没有联系嘉宾。',verify:'新版本的引述、结构、开场和时长已经核查，策划已验收。'}
+];
+function create(d,stage){
+ return {d,stage,choice:null,focus:0,view:'chat',msgs:[[],[],[],[]],lead:0,
+  bots:d.roster.map(([name,role,brief],i)=>({name,role,brief,parent:[-1,0,1,1][i],engine:i===1||i===3?'Claude Code':'Codex'}))};
+}
+let states=projects.map(d=>create(d,2)),index=0;
+const state=()=>states[index];
+const colors=[['#d3e9f8','#0a537a'],['#f9eabc','#785019'],['#dce5ef','#3f5069'],['#d6eee3','#216a54'],['#fee1ce','#804428']];
+function face(i,big=false){
+ const b=state().bots[i],[bg,fg]=colors[i%colors.length];
+ return `<span aria-hidden="true" class="face ${big?'big':''}" style="--tone:${bg};--fg:${fg}">${esc(Array.from(b.name)[0])}</span>`;
+}
+const nameOf=i=>esc(state().bots[i].name);
+const roleOf=i=>esc(state().bots[i].role);
+function label(){
+ const s=state().stage;
+ return `<span class="pill ${['','live','wait','live','ok'][s]}">${['待交办','处理中','待你决定','复验中','已交付'][s]}</span>`;
+}
+function org(parent,depth=0){
+ const s=state();
+ const rows=s.bots.map((b,i)=>b.parent===parent?`<li>${ui('chat-'+i,face(i)+`<span class="ellipsis">${nameOf(i)}</span><small class="ellipsis">${roleOf(i)}</small>`,
+ 'nav'+(s.view==='chat'&&s.focus===i?' active':''),b.name+' · '+b.role)}${org(i,depth+1)}</li>`:'').join('');
+ return rows?`<ul class="${depth?'':'tree'}" ${depth>=4?'style="margin-left:0;padding-left:0"':''}>${rows}</ul>`:'';
+}
+function sidebar(){
+ const s=state();
+ return `<aside aria-label="项目与团队"><div class="brand"><img alt="" src="../brandkit/logos/app-icon-1024.png">OpenYak<span class="pill">交互原型</span>${only('dismiss','x','收起侧栏','mobile')}</div>
+ <nav><label class="lab" for="project">项目</label><div class="select">${icon('folder')}<select id="project">${projects.map((d,i)=>`<option value="${i}" ${i===index?'selected':''}>${d.name}</option>`).join('')}</select>${icon('down')}</div>
+ ${ui('home',icon('overview')+'项目概览','nav '+(s.view==='home'?'active':''))}
+ ${ui('inbox',icon('inbox')+'待我决定'+(s.stage===2?'<span class="badge">1</span>':''),'nav '+(s.view==='inbox'?'active':''))}
+ <div class="row team">项目团队 · ${s.bots.length}${only('team','people','管理汇报关系')}</div>
+ ${org(-1)}
+ ${ui('add',icon('plus')+'新建 Bot','nav add')}</nav>
+ <div class="sidefoot">${ui('team',icon('settings')+'团队设置','nav '+(s.view==='team'?'active':''))}
+ ${ui('replay',icon('reset')+'从交办开始演示','nav')}
+ <small>模拟数据 · 不调用 CLI<br>刷新页面会还原两个示例项目</small></div></aside>`;
+}
+function detail(){
+ const {stage:t,d,choice:k}=state();
+ return [d.plan,d.update,d.decision,d.confirm,d.done+' '+(d.chosen[k]||'')+'。'][t];
+}
+function progressFor(i){
+ const {stage:t,d,choice:k}=state();
+ if(i>3)return '我还没有参与这项工作。';
+ if(i===0)return detail();
+ if(t===1)return [d.update,d.update,d.rework,d.rejected][i];
+ if(t===2)return [d.decision,d.pm,d.dev,d.qa][i];
+ if(t===3)return [d.confirm,'我已把“'+d.chosen[k]+'”写进验收条件。等复验结果回来，我会再核对一遍。','我按“'+d.chosen[k]+'”更新了候选版本，已交给'+nameOf(3)+'。','正在复验新版本。我会再检查“'+d.proof[2]+'”，避免修改引入老问题。'][i];
+ return [d.done,d.verify,'新版本已按“'+d.chosen[k]+'”交付。'+d.limit+'。','新版本 4 项全部通过。'+d.proof.join('，')+'。最后一项是“'+d.chosen[k]+'”。'][i];
+}
+function decision(){
+ const {d}=state();
+ return `<div class="box choice"><div class="kicker line">${label()}<span>${d.title}</span></div><h2>${d.question}</h2><p>${d.reason}</p>
+ <div class="act">${d.options.map((o,i)=>ui('pick-'+i,o,i?'outline':'primary')).join('')}</div></div>`;
+}
+function next(){
+ const {stage:t,d,lead}=state();
+ return t===0?ui('start','交给'+nameOf(lead)+icon('forward'),'primary'):
+ t===4?ui('proof',d.deliver+icon('forward'),'primary'):
+ t===2?ui('inbox','查看待决问题'+icon('forward'),'outline'):ui('advance','模拟下一次汇报'+icon('forward'),'primary');
+}
+function rail(){
+ const {stage:t,d,lead}=state(),n=[0,2,2,2,4][t];
+ const notes=[roleOf(1)+' 已确认',roleOf(2)+' 已提交',t===2?d.stepNote:t===3?'按你的决定核对新版本':t===4?roleOf(3)+' 已通过':'首版未通过，已退回',nameOf(lead)+' 已汇报'];
+ return `<section class="rail" aria-label="目标进度"><div class="row"><h3>${t?'当前目标':'示例目标'}</h3><div class="line">${label()}${only('dismiss','x','收起进度','medium')}</div></div>
+ <h2>${d.title}</h2><p>${t?'负责人':'交给'} · ${nameOf(lead)}</p><hr>
+ <div class="row"><b>里程碑</b><small>${n} / 4 已完成</small></div>
+ <ol class="steps">${d.steps.map((a,i)=>`<li class="${i>n?'later':''}"><span class="dot ${i<n?'done':i===n?'now':''}">${i<n?icon('check'):i+1}</span><div>${a}<small>${!t?'等待交办':i>n?'等待上一步':notes[i]}</small></div></li>`).join('')}</ol>
+ <hr><b>${t===4?'交付结论':'下一步'}</b>
+ <p>${[d.request,'团队正在修改首版，无需你处理。',d.question,'团队正在复验，结果会回到原对话。',d.done][t]}</p>
+ <div class="stack">${t===2?ui('log','查看协作过程'+icon('forward'),'link'):next()}${t!==2&&t?ui('log','查看协作过程','link'):''}</div>
+ <div class="limit">${icon('shield')}${d.limit}</div></section>`;
+}
+const userBubble=text=>`<div class="msg me">${text}</div>`;
+const botBubble=(i,text)=>`<div class="they msg">${face(i)}<div class="body"><div class="by"><b>${nameOf(i)}</b><small>${roleOf(i)}</small></div>${text}</div></div>`;
+function chat(){
+ const {stage:t,d,lead,focus:i,msgs,choice:k}=state();
+ const history=(from,to)=>msgs[i].filter(([at])=>at>=from&&at<=to)
+  .map(([,question,answer])=>userBubble(question)+botBubble(i,answer)).join('');
+ let html='';
+ if(!t){
+  html=botBubble(i,esc(state().bots[i].brief)+`<div class="box choice"><span class="pill">模拟交办</span><p>${d.request}</p>
+   <div class="act">${[0,1].includes(i)?ui('start-'+i,'交给'+nameOf(i),'primary'):ui('chat-0','找'+nameOf(0),'primary')}${ui('chat-'+(i===1?0:1),'改找'+nameOf(i===1?0:1),'outline')}</div></div>`);
+ }else if(i===lead){
+  html=history(0,0)+userBubble(d.request);
+  if(t===1||state().replayed)html+=botBubble(i,d.update)+history(1,1);
+  if(t>=2)html+=botBubble(i,d.decision+(t===2?decision():' '+d.question))+history(2,2);
+  if(t>=3)html+=userBubble(d.options[k]+'。')+botBubble(i,d.confirm)+history(3,3);
+  if(t===4)html+=botBubble(i,detail())+history(4,4);
+  if(t!==2) html+=`<div class="act">${next()}${ui('log','查看协作过程','link')}</div>`;
+ }else{
+  html=botBubble(i,esc(state().bots[i].brief)+`<div class="box choice"><div class="kicker">${d.title}　${label()}</div><p>${progressFor(i)}</p>${ui('chat-'+lead,'回到'+nameOf(lead)+'的汇报'+icon('forward'),'outline')}</div>`);
+ }
+ if(!t||i!==lead)html+=history(0,t);
+ return `<div class="flow">${html}</div>`;
+}
+function questions(){
+ const {d,focus:i,stage:t,choice:k,bots}=state(),b=bots[i];
+ const own=['你负责什么？',esc(b.brief)+(b.parent===-1?' 我直接向你汇报。':' 我的直属上级是'+nameOf(b.parent)+'。')];
+ if(!t||i>3)return [own,['你能用什么工具？','我配置的运行方式是 '+esc(b.engine)+'。这个原型不会实际启动它。']];
+ const status=progressFor(i)+(t===2?' '+d.question:'');
+ return [['现在进展如何？',status],['怎么判断可以交付？',d.proof.join('、')+'。'+(t>=3?'还要确认'+d.chosen[k]+'。':'另有一条规则待确认。')+' '+d.limit+'。'],['谁在跟进？',nameOf(state().lead)+'对你负责。'+nameOf(1)+'协调，'+nameOf(2)+'提交成果，'+nameOf(3)+'独立复核。'],own];
+}
+function footer(){
+ const {focus:i}=state();
+ return `<div class="chatfoot"><div class="prompt"><div class="row">
+ <select id="ask" aria-label="选择发给${nameOf(i)}的问题">${questions().map(([q],i)=>`<option value="${i}">${q}</option>`).join('')}</select>
+ ${ui('ask',icon('up'),'primary','发送给'+state().bots[i].name)}</div>
+ <small>发给 ${nameOf(i)} · 原型提供预设问题</small></div></div>`;
+}
+function sheet(){
+ const {view:v,d,stage:t,bots,lead}=state();
+ if(v==='team')return `<div class="sheet"><div class="row"><h2>汇报关系</h2>${ui('add',icon('plus')+'新建 Bot','primary')}</div><p class="sub">调整上级或运行方式后，下一次派工采用新配置。示例交付按预设岗位演示。</p>
+ ${bots.map((b,i)=>`<div class="box"><div class="row"><div class="person">${face(i,true)}<div><b>${nameOf(i)} · ${roleOf(i)}</b><div class="sub">向${b.parent===-1?'你':nameOf(b.parent)}汇报　·　${esc(b.engine)}</div></div></div>
+ ${ui('edit-'+i,'设置','outline','设置'+b.name)}</div><p>${esc(b.brief)}</p>${ui('chat-'+i,'直接对话'+icon('forward'),'link')}</div>`).join('')}</div>`;
+ if(v==='inbox')return `<div class="sheet"><h2>待我决定</h2>${t===2?`<p>${nameOf(lead)}提出了 1 个问题。答复会同步到原对话。</p>${decision()}`:`<p>目前没有需要你决定的事项。</p>${t>2?`<div class="box"><b>你的决定</b><p>${d.chosen[state().choice]}。</p></div>`:''}`}${ui('chat-'+lead,'回到'+nameOf(lead)+'的对话','link wide')}</div>`;
+ return `<div class="sheet"><h2>${d.name}</h2><p class="sub">${t===4?'已交付 1 个目标':t?'进行中 1 个目标':'尚未交办目标'}　·　${t===2?1:0} 项待你决定</p><div class="box">
+ <div class="row"><h3>${d.title}</h3>${label()}</div><p>${t?detail():d.request}</p><div class="person">${face(lead)}${nameOf(lead)} · ${roleOf(lead)}</div>
+ <div class="act">${next()}${ui('chat-'+lead,'找负责人对话','outline')}</div></div>
+ <div class="row"><b>团队成员</b>${ui('team','管理团队','link')}</div><div class="act">${bots.map((b,i)=>ui('chat-'+i,face(i)+nameOf(i)+' · '+roleOf(i),'outline')).join('')}</div></div>`;
+}
+function render(bottom=false){
+ const s=state(),v=s.view,i=s.focus;
+ $('shell').className='';
+ const heading=v==='chat'?`<div class="person">${face(i,true)}<div><h1>${nameOf(i)} · ${roleOf(i)}</h1><small>${s.d.name}${s.lead===i&&s.stage?' · 目标负责人':''}</small></div></div>`:`<h1>${{home:'项目概览',inbox:'决策收件箱',team:'团队设置'}[v]}</h1>`;
+ $('shell').innerHTML=sidebar()+`<main id="content" tabindex="-1"><header class="row">
+ <div class="title">${only('left','menu','打开项目与团队','mobile')}${heading}</div><div class="line">${v==='chat'?ui('edit-'+i,icon('settings')+'<span class="wideText">Bot 设置</span>','outline','Bot 设置'):''}${only('right','list','查看目标进度','medium')}</div></header>
+ <div class="middle" id="scroll"><div class="wrap">${v==='chat'?chat():sheet()}</div></div>${v==='chat'?footer():''}</main>`+rail()+'<div class="veil" data-act="dismiss"></div>';
+ if(bottom) $('scroll').scrollTop=$('scroll').scrollHeight;
+}
+function modal(title,body){
+ $('modal').innerHTML=`<div class="modal"><div class="row"><h2 id="dialog-title">${title}</h2>${only('close','x','关闭')}</div>${body}</div>`;
+ $('modal').showModal();
+}
+function log(){
+ const {d,stage:t,choice:k,lead}=state();
+ const rows=[
+ [lead,'接下目标',d.request],[1,'安排分工',nameOf(2)+'负责制作，'+nameOf(3)+'独立验收。'],
+ [3,'→ '+nameOf(2)+' · 退回首版',d.rejected],
+ [2,'→ '+nameOf(3)+(t===1?' · 返工中':' · 再次提交'),t===1?d.rework:d.dev],
+ ...(t>=2?[[lead,'请你决定',d.question]]:[]),
+ ...(t>=3?[[1,'按决定更新',d.chosen[k]+'。']]:[]),
+ ...(t===4?[[3,'复验通过',d.verify],[lead,'交付',d.done]]:[])];
+ modal('协作过程',`<p class="sub">${d.title} · 仅显示关键交接</p>`+rows.map(([i,a,b])=>`<div class="detail"><div class="person">${face(i)}<b>${nameOf(i)} · ${a}</b></div><p>${b}</p></div>`).join(''));
+}
+function proof(){
+ const {d,choice:k}=state();
+ const piece=index?`<p>开场 · 5 分钟<br>${d.example[k]} 追问改变发生的契机。</p><p>分歧 · 15 分钟<br>什么时候异步沟通失效了？请复盘一次具体误会。</p><p>收尾 · 10 分钟<br>如果明天只改一件事，你会改什么？如何知道它有效？</p>`:
+ `<p>体验团队　·　10 / 10 席位</p><p>${d.example[k]}</p><span class="pill">满员场景预览 · 未实际发信</span>`;
+ modal(d.deliver,`<div class="box"><b>${d.item}</b>${piece}</div><p><b>${nameOf(3)} · 4 项通过</b></p>`+
+ [...d.proof,d.chosen[k]].map(x=>`<div class="line">${icon('check')}${x}</div>`).join('')+`<p class="sub">${d.limit} · 模拟验收记录</p>`);
+}
+function edit(i){
+ const {bots,focus}=state(),existing=bots[i],b=existing||{parent:focus,role:'',name:'',engine:'Codex',brief:''};
+ const valid=j=>{while(j>=0){if(j===i)return false;j=bots[j].parent}return true};
+ const option=(v,label,current)=>`<option value="${v}" ${v===current?'selected':''}>${esc(label)}</option>`;
+ modal(existing?'Bot 设置':'新建 Bot',`<form id="edit" class="stack">
+ <label>名字<input name="name" maxlength="12" required value="${esc(b.name)}" placeholder="例如 夏远"></label>
+ <label>岗位<input name="role" required maxlength="16" value="${esc(b.role)}" placeholder="例如 设计师"></label>
+ <label>职责<textarea name="brief" required maxlength="180" rows="2" placeholder="这个 Bot 负责交付什么？">${esc(b.brief)}</textarea></label>
+ <label>向谁汇报<select name="parent">${option(-1,'我 · 项目所有者',b.parent)}${bots.map((a,j)=>valid(j)?option(j,a.name+' · '+a.role,b.parent):'').join('')}</select></label>
+ <label>运行方式<select name="engine">${['Codex','Claude Code'].map(x=>option(x,x,b.engine)).join('')}</select></label>
+ <small>只修改本页的模拟团队。汇报关系不自动授予操作权限。</small>
+ <div class="act">${ui('close','取消','outline')}<button class="primary" type="submit">${existing?'保存设置':'创建 Bot'}</button></div></form>`);
+ $('edit').onsubmit=e=>{
+  e.preventDefault();
+  const form=e.currentTarget,z=Object.fromEntries(new FormData(form));
+  for(const field of ['name','role','brief']){
+   z[field]=z[field].trim();const el=form.elements.namedItem(field);
+   if(!z[field]||field==='name'&&bots.some((a,j)=>i!==j&&a.name===z.name)){
+    el.setCustomValidity(!z[field]?'请输入内容':'请换一个名字，便于区分成员。');el.oninput=()=>el.setCustomValidity('');el.reportValidity();return;
+   }
+  }
+  z.parent=Number(z.parent);
+  if(!valid(z.parent))return;
+  if(existing)bots[i]=z;
+  else {bots.push(z);state().msgs.push([])}
+  $('modal').close();state().view='team';render(!existing);
+ };
+}
+function action(value){
+ const [op,arg]=value.split('-'),id=Number(arg),s=state();
+ const owner=()=>{s.view='chat';s.focus=s.lead};
+ let bottom=false;
+ switch(op){
+ case 'left': $('shell').className='showLeft';return;
+ case 'right': $('shell').className='showRight';return;
+ case 'dismiss': $('shell').className='';return;
+ case 'close': $('modal').close();return;
+ case 'edit': return edit(id);
+ case 'add': return edit(-1);
+ case 'proof': return proof();
+ case 'log': return log();
+ case 'chat': s.focus=id;s.view='chat';if(!s.stage&&id<2)s.lead=id;bottom=s.stage>=3;break;
+ case 'home':case 'inbox':case 'team': s.view=op;break;
+ case 'replay': s.replayed=true;s.stage=0;s.lead=0;s.choice=null;s.msgs=s.bots.map(()=>[]);owner();break;
+ case 'start': if(s.stage!==0)return;s.lead=arg===undefined?s.lead:id;s.stage=1;owner();break;
+ case 'advance': if(![1,3].includes(s.stage))return;s.stage++;owner();bottom=true;break;
+ case 'pick': if(s.stage!==2)return;s.choice=id;s.stage=3;owner();bottom=true;break;
+ case 'ask': s.msgs[s.focus].push([s.stage,...questions()[Number($('ask').value)]]);bottom=true;break;
+ default:return;
+ }
+ render(bottom);
+ $('content').focus({preventScroll:true});
+}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(el)action(el.dataset.act);if(e.target===$('modal'))$('modal').close()});
+document.addEventListener('change',e=>{if(e.target.id==='project'){index=Number(e.target.value);render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').open)$('shell').className=''});
+render();
+</script>
+</body>
+</html>

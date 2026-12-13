@@ -3,7 +3,23 @@
 See the [brandkit guide](../README.md) for reusable visual rules. All source paths
 below are relative to the repository root unless linked otherwise.
 
-## Current banner
+## Team edition
+
+The original [formation illustration](../art/formation.png) was made with the built-in
+`image_gen` tool as a transparent 1536 × 1024 PNG. The planes are illustrative.
+The YAK mark comes directly from [the original icon](../logos/app-icon-1024.png).
+[Editable layout code](../render.mjs) sets the text separately with system fonts and
+exports banners, posters and social previews for [both languages](../README.md).
+The posters embed [real desktop captures](../../docs/images/README.md) of a fictional
+project. No model drew the app interface or the logo.
+
+Generation prompt for the illustration
+
+```text
+Use case: original spot illustration for the launch of OpenYak, a project lead coordinating a team. This will be the key art for a designer to place to the right of typography in a very wide banner. Generate ONLY a finished transparent cutout spot illustration with NO typography, NO mockup. Landscape 3:2 aspect ratio, subject fills most of frame. The subject is a formation of THREE different sized origami folded paper planes in flight, racing diagonally towards the upper RIGHT in perfect formation, seen in striking angular three-quarter perspective. A very large butter-yellow plane in the middle foreground, small white plane flying a little higher in the back left, smaller saturated teal blue plane starting a little lower. They are unmistakeable simple folded paper darts, perfect, long and angular. Each paper plane features one clearly readable fold, black underwing ink shadow with an occasional fine white keyline. The planes have beautiful individual motion trails: calligraphic, swooping flat ribbon arcs and a few extremely narrow tapering inset black cuts, rising together from the lower left, giving the emblem a fluid, confident upward motion. No loops. No clutter. Inspired by an expertly art directed early modernist Swiss travel or sports silk-screen poster, contemporary Japanese vector graphic design, dramatic black negative spaces, graphic dynamism. Deliberate areas of tight printed halftone dots in some fold shadows, otherwise very flat. Strict 4-print-ink palette ONLY: warm butter yellow #FFEDA3, white, deep clear blue-teal #0177AA, ink black. Designed for a pure BLACK background. No scene or backdrop, no fill behind this artwork. Keep all main shapes inside frame, don't clip any plane tips or wings. Bold with an elegant minimal silhouette even reproduced small. Pure graphic art, two dimensional, no realistic photograph, no drop shadows or glow, absolutely NO words, NO lettering, NO characters, NO faces, NO logos, no outlines around the whole art, no rounded square tile. True alpha transparency around the entire isolated group.
+```
+
+## Earlier banner
 
 [`readme-dark.png`](readme-dark.png) is AI-generated brand artwork, not a product screenshot. It was
 redesigned with the built-in `image_gen` tool using the existing App logo at
@@ -12,8 +28,8 @@ The original App icon is unchanged. The banner uses its yellow/white/teal palett
 forward-leaning letterforms, black edging and white sticker contour. This is a
 generated adaptation, not a claim of pixel-identical logo compositing.
 
-The final 2172 × 724 image was copied without post-processing. Both READMEs now
-reference `brandkit/banners/readme-dark.png` (formerly `docs/images/banner-v2.png`). The previous banner is
+The final 2172 × 724 image was copied without post-processing. Both READMEs previously
+referenced `brandkit/banners/readme-dark.png` (formerly `docs/images/banner-v2.png`). The previous banner is
 recoverable from Git history (commit `6be6a2de`).
 
 Initial redesign prompt (old banner as image 1, App logo as image 2):

@@ -1,7 +1,8 @@
-// Real v2 screenshots with fictional data and fresh user data. Uses local Codex authentication.
+// Legacy preview screenshots with fictional data and fresh user data. Uses local Codex authentication.
 /* global window, document, localStorage, matchMedia, console, process, setInterval, clearInterval */
 import { _electron } from 'playwright'
 import { createRequire } from 'node:module'
+import { launchLegacyFixture } from './legacy-gui-fixture.mjs'
 import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,7 +24,7 @@ let app
 let progress
 const result = { directory, screenshots: [], errors: [] }
 try {
-  app = await _electron.launch({ executablePath: require('electron'), args: [resolve('app')], env })
+  app = await launchLegacyFixture(_electron, { executablePath: require('electron'), env })
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), directory)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 960))
   const page = await app.firstWindow()
@@ -34,7 +35,7 @@ try {
   const project = await page.evaluate(path => window.openyak.request('project.create', { name: 'Orbit', path }), workspace)
   await page.reload()
   await page.getByRole('button', { name: 'Open settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Dark', exact: true }).click()
+  await page.getByRole('button', { name: '深色', exact: true }).click()
   // Playwright's default media emulation can override Electron nativeTheme.
   // Match the user's actual Dark setting rather than recoloring the app DOM.
   await page.emulateMedia({ colorScheme: 'dark' })

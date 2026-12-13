@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS agent_config (
 ";
 
 pub struct Store {
-    conn: Mutex<Connection>,
+    pub(crate) conn: Mutex<Connection>,
 }
 
 /// Bring a database created by an earlier core up to the current schema.
@@ -224,6 +224,7 @@ fn migrate(conn: &Connection) -> Result<()> {
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        crate::team::backup(&conn, path)?;
         Self::init(conn)
     }
 
@@ -236,6 +237,7 @@ impl Store {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
+        crate::team::schema(&conn)?;
         let store = Self {
             conn: Mutex::new(conn),
         };
@@ -265,7 +267,7 @@ impl Store {
     pub fn purge_empty_tasks(&self) -> Result<usize> {
         self.with(|c| {
             const EMPTY: &str =
-                "SELECT id FROM tasks WHERE id NOT IN (SELECT task_id FROM messages)";
+                "SELECT id FROM tasks WHERE id NOT IN (SELECT task_id FROM messages) AND id NOT IN (SELECT task_id FROM team_tasks)";
             for table in [
                 "agent_cursors",
                 "agent_sessions",
@@ -343,34 +345,47 @@ impl Store {
 
     /// Update the editable Project fields; None if it does not exist.
     pub fn update_project(&self, id: &str, name: &str, path: &str) -> Result<Option<Project>> {
-        self.with(|c| {
-            c.execute(
+        {
+            let mut c = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+            let tx = c.transaction()?;
+            if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND path<>?2)",
+                [id, path],
+                |r| r.get::<_, bool>(0),
+            )? {
+                crate::team::check_inactive(&tx, id)?;
+            }
+            tx.execute(
                 "UPDATE projects SET name = ?1, path = ?2 WHERE id = ?3",
                 params![name, path, id],
-            )
-        })?;
+            )?;
+            tx.commit()?;
+        }
         self.get_project(id)
     }
 
     /// Delete a Project, all of its Tasks and Chats, and their agent state.
     pub fn delete_project(&self, id: &str) -> Result<bool> {
-        self.with(|c| {
-            const TASKS: &str = "SELECT id FROM tasks WHERE project_id = ?1";
-            for table in [
-                "agent_cursors",
-                "agent_sessions",
-                "agent_config",
-                "agent_events",
-                "messages",
-            ] {
-                c.execute(
-                    &format!("DELETE FROM {table} WHERE task_id IN ({TASKS})"),
-                    [id],
-                )?;
-            }
-            c.execute("DELETE FROM tasks WHERE project_id = ?1", [id])?;
-            Ok(c.execute("DELETE FROM projects WHERE id = ?1", [id])? > 0)
-        })
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let c = conn.transaction()?;
+        crate::team::check_inactive(&c, id)?;
+        const TASKS: &str = "SELECT id FROM tasks WHERE project_id = ?1";
+        for table in [
+            "agent_cursors",
+            "agent_sessions",
+            "agent_config",
+            "agent_events",
+            "messages",
+        ] {
+            c.execute(
+                &format!("DELETE FROM {table} WHERE task_id IN ({TASKS})"),
+                [id],
+            )?;
+        }
+        c.execute("DELETE FROM tasks WHERE project_id = ?1", [id])?;
+        let deleted = c.execute("DELETE FROM projects WHERE id = ?1", [id])? > 0;
+        c.commit()?;
+        Ok(deleted)
     }
 
     /// Tasks of a Project (or projectless Tasks), most recently updated first.
@@ -379,7 +394,7 @@ impl Store {
             c.prepare(
                 "SELECT id, project_id, title, created_at, updated_at, \
                  (SELECT COUNT(*) FROM messages m WHERE m.task_id = t.id) \
-                 FROM tasks t WHERE project_id = ?1 OR (project_id IS NULL AND ?1 IS NULL) \
+                 FROM tasks t WHERE (project_id = ?1 OR (project_id IS NULL AND ?1 IS NULL)) AND NOT EXISTS (SELECT 1 FROM team_tasks b WHERE b.task_id=t.id) \
                  ORDER BY updated_at DESC, rowid DESC",
             )?
             .query_map([project_id], |r| {

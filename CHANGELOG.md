@@ -1,49 +1,51 @@
 # Changelog
 
-All notable changes to OpenYak are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The v1 line (1.1.1 – 1.5.0, the local-first desktop agent with its own runtime, tools,
-Computer Use, and office workflows) is preserved unchanged on the
-[`legacy/v1`](https://github.com/openyak/openyak/tree/legacy/v1) branch and at the
-[`v1-final`](https://github.com/openyak/openyak/releases/tag/v1.5.0) tag, together with
-its full changelog.
-
-## [Unreleased] — 2.0.0-alpha
+## [2.0.0-alpha.1](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1) — 2026-12-13
 
 ### Changed
-- The app is rebuilt around the chat: a collapsible sidebar with projects and their
-  chats (most recent first), a single thread with rendered markdown, user bubbles, and
-  compact tool rows, and a composer whose pills are the agent, its permission mode,
-  model, and effort. Light and dark follow the system. A new chat is created from its
-  first message; the sidebar time shows the task's last activity. A new chat is a real
-  task from the moment its project is chosen, so the agents' sessions and options are
-  live before anything is sent; it is named by its first message and deleted if left
-  unsent.
-- Attachments: paste or drop images and files into the composer, or pick files and
-  folders from the "+" menu. Images reach the agent as ACP image blocks, files and folders
-  as `file://` links it opens itself.
-- Model, effort, and agent share one picker: a card with the current model and an
-  animated slider whose stops are the effort levels the agent offers; the model list
-  groups every installed agent's models, so picking a model from another agent is how
-  you switch agents. The permission-mode pill takes its icon and colour from the kind
-  the agent tags the mode with.
-- OpenYak is now a Project → Task → Chat workbench that drives installed coding agents
-  (Claude Code, Codex) through the Agent Client Protocol. It no longer ships its own
-  agent runtime, tools, providers, Computer Use, office pipeline, plugins, or remote access.
-- New stack: Rust core (`core/`) + Electron/React app (`app/`). The FastAPI backend,
-  Next.js frontend, and Tauri shell are retired.
+
+- New desktop profiles start in English. Switch to Simplified Chinese in
+  OpenYak settings and reopen the app. Existing Bot names and project history
+  stay in their original language.
+- Name a project to start a conversation with its lead. New projects also
+  get a secretary who flags decisions, interruptions and deliveries. OpenYak
+  reopens the last project at its default contact.
+- The [English](README.md) and [Chinese](README.zh-CN.md) guides follow one
+  coffee shop project from the first brief through a revision, with updated
+  [screenshots](docs/images/README.md), [banners and posters](brandkit/README.md).
 
 ### Added
-- Agent switching within one Task, with transcript handoff so the thread stays coherent.
-- Agent session options (model, reasoning effort, permission mode, …) shown in the Chat
-  header exactly as the agent advertises them over ACP, and passed back untouched.
-  Choices are remembered per Task and agent and re-applied to fresh sessions.
-- Agent sessions are resumed across restarts (ACP `session/load`) when the agent
-  supports it; otherwise the fresh session gets the whole thread as a handoff.
+
+- Approve the project brief, reporting lines and assignments in chat. The
+  lead can delegate work and request an independent review. Preview or
+  export delivered files from the same conversation.
+- In projects created with just a name, follow-up work starts from the latest
+  eligible delivery by default. Earlier versions stay available. Projects
+  linked to a folder still start from that folder unless you choose a delivery.
+- Ask the secretary to arrange recurring reports from the lead. Review and
+  confirm the schedule in chat.
+- The [macOS build](docs/packaging.md) for Apple silicon bundles Codex CLI
+  as its only Bot runtime. This alpha is ad hoc signed and has not been
+  notarized by Apple.
+
+## 2.0.0-alpha.0 — Earlier development
+
+### Changed
+
+- Replaced the FastAPI, Next.js and Tauri stack with a Rust core and an
+  Electron/React desktop app. The early task interface supported attachments,
+  model and permission controls, and switching between Codex and Claude Code
+  over the Agent Client Protocol.
 
 ### Fixed
-- After a restart, or when an adapter was re-spawned, an agent could be prompted as if it
-  had already seen the Chat, so it answered with no context. The handoff is now built for
-  the session the prompt actually goes to.
-- A reply left `streaming` by a previous core process is marked cancelled on startup.
+
+- Restored task context when an agent session could not resume after a
+  restart. Marked interrupted replies as cancelled at startup.
+
+## v1 history
+
+The [legacy/v1 branch](https://github.com/openyak/openyak/tree/legacy/v1)
+preserves the original desktop app and its full changelog through
+[v1.5.0](https://github.com/openyak/openyak/releases/tag/v1.5.0).

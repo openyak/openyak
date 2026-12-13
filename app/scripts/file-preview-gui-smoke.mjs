@@ -1,6 +1,7 @@
 // Deterministic real Electron/Core regression. Uses only isolated fixture files/SQLite.
 /* global window, localStorage, getComputedStyle */
 import { createRequire } from 'node:module'
+import { launchLegacyFixture } from './legacy-gui-fixture.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,7 @@ delete env.ELECTRON_RENDERER_URL
 delete env.OPENYAK_AGENT_TRANSPORT
 let app
 try {
-  app = await _electron.launch({ executablePath: require('electron'), args: [join(root, 'app')], env })
+  app = await launchLegacyFixture(_electron, { executablePath: require('electron'), env })
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), directory)
   // Exercise the responsive overlay used on smaller CI displays as well as laptops.
   if (process.argv.includes('--narrow')) {

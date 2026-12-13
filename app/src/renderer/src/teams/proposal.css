@@ -1,0 +1,61 @@
+.tm-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--tm-line);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.tm-message .tm-proposal { margin-top: 14px; }
+.tm-proposal-heading, .tm-proposal-result, .tm-proposal-person {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.tm-proposal-heading { font-size: 15px; }
+.tm-proposal-brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.tm-proposal-brief:has(> strong) { border-top: 1px solid var(--border); padding-top: 12px; }
+.tm-proposal-brief .tm-report, .tm-project-brief .tm-report { font-size: 14px; line-height: 1.75; }
+.tm-project-brief .tm-report { max-height: min(44vh, 420px); overflow-y: auto; }
+.tm-project-brief .tm-link { color: var(--text-secondary); }
+.tm-proposal-heading svg, .tm-proposal-person svg, .tm-proposal-person > span { color: var(--text-secondary); }
+.tm-proposal > .tm-link { justify-self: start; margin: -8px 0 -6px -7px; }
+.tm-proposal-change { display: grid; gap: 3px; }
+.tm-proposal-change + .tm-proposal-change { padding-top: 12px; border-top: 1px solid var(--border); }
+.tm-proposal-person { flex-wrap: wrap; gap: 4px 8px; }
+.tm-proposal details { color: var(--text-secondary); font-size: 13px; }
+.tm-proposal summary { width: fit-content; }
+.tm-proposal .tm-actions { border-top: 1px solid var(--border); padding-top: 12px; }
+.tm-proposal small.push { flex: 1 1 190px; }
+.tm-proposal-result {
+  margin-top: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.tm-proposal-result > svg { color: var(--tm-green); }
+.tm-proposal-result .tm-link { padding-block: 3px; color: var(--text); }
+@container (max-width: 500px) {
+  .tm-proposal { gap: 10px; padding: 13px; }
+  .tm-proposal small.push { flex-basis: 100%; }
+}
+.tm-shell .tm-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  border-top: 1px solid var(--border);
+  padding-block: 16px 8px;
+  font-size: 14px;
+  color: var(--text);
+  user-select: text;
+}
+.tm-receipt > small { flex-basis: 100%; }
+.tm-receipt > span > svg { color: var(--tm-green); }
+.tm-receipt > .tm-link:first-of-type { margin-left: auto; }
+.tm-review { font-size: 13px; margin-top: 8px; }

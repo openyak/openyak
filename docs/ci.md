@@ -10,14 +10,18 @@ Workflow: [`.github/workflows/v2.yml`](../.github/workflows/v2.yml).
 | App tests + TypeScript + ESLint | Provider contract changes, stream reconciliation, question/approval semantics, tab state and unsafe file references |
 | Release Core + Electron build | Missing imports/assets, native-worker bundling and production-only build failures |
 | Real Core process + deterministic worker | Restart/resume losing history, concurrent question IDs colliding, cancellation hanging, provider crash not terminating a turn |
+| Team Core, host and GUI fixtures | Unauthorized delegation, missed decisions, stale review, recovery, workspace interference, background host and navigation regressions |
 | Real Electron file-preview flow | Broken clickable files, Markdown/HTML rendering, code line targets, lost tabs, traversal/symlink escapes and cross-task IPC |
 | Real Electron desktop shell | Missing bundled icons, invalid menu-bar resources, window reopen/cleanup failures and app startup failures |
 | Real Chrome + browser host + MCP client | Missing authorization, cross-task browser access, takeover not blocking the agent, input not reaching the shared page, wrong HiDPI pixels and stale frames |
 
-Fixtures replace nondeterministic provider responses, not the Core process,
-filesystem, Electron renderer or browser. The browser test uses a loopback page
+The team smoke test runs the production renderer and uses a deterministic local CLI.
+It checks upgrade behavior with historical transcripts, restart, Bot conversations,
+settings and project controls. The browser test uses a loopback page
 and a direct MCP client: it proves host behavior, not model tool-selection ability.
-The file-preview test uses persisted fixture messages and the actual app/core path.
+The file-preview test builds the former task-based renderer in a temporary
+directory with the production main process, preload and Core. This fixture verifies
+compatibility with stored transcripts. The desktop has no route to that renderer.
 
 The existing fast tests run as a suite (normally under a second for the App). Do
 not add coverage-percentage gates, source-text assertions, class-name snapshots,

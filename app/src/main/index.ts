@@ -1,15 +1,23 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, shell } from 'electron'
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { CoreClient, CoreError } from './core-client'
+import { loadLanguage, saveLanguage, t } from './locale'
+import { canPresentRequest, checkRendererMethod, HostRequests } from './host-requests'
+import { TeamHost } from './team-host'
+import { exportGoalFile, goalWorkspace, loadGoalPreview } from './goal-file'
+import { goalPreviewScheme, showGoalPreview } from './goal-preview'
+import type { TeamSnapshot } from '../shared/team'
 import { saveDiagramSvg } from './save-diagram'
 import { saveImageAttachment } from './save-image'
 import { agentHostProfiles } from './agent-host-profiles'
 import { CodexHostClient } from './codex-host'
 import { BrowserHost } from './browser-host'
 import { createDesktopShell } from './desktop-shell'
+import { desktopQuit } from './desktop-quit'
 import type { BrowserCommand } from '../shared/browser'
 import { resolveProjectFile } from './project-file-host'
 import { taskFileRoot } from './task-file-context'
@@ -43,8 +51,10 @@ const browserHost = new BrowserHost(
 
 // Allows isolated desktop integration tests without touching the user's Chats.
 if (process.env.OPENYAK_DATA_DIR) app.setPath('userData', path.resolve(process.env.OPENYAK_DATA_DIR))
+else if (app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'OpenYak Alpha'))
+const language = loadLanguage(app.getPath('userData'))
 
-protocol.registerSchemesAsPrivileged([artifactScheme(), projectFileScheme()])
+protocol.registerSchemesAsPrivileged([artifactScheme(), projectFileScheme(), goalPreviewScheme()])
 
 function grantFromArtifactPart(taskId: unknown, partValue: unknown): void {
   if (typeof taskId !== 'string' || partValue == null || typeof partValue !== 'object') return
@@ -75,21 +85,111 @@ function grantFromHistory(result: unknown): void {
   }
 }
 
-// Only the application main frame can control browsers; never preview iframes.
-function assertBrowserSender(event: Electron.IpcMainInvokeEvent) {
-  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
-    throw new Error('Untrusted browser controller')
+const devRenderer = import.meta.env.DEV && !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
+const rendererURL = devRenderer ?? pathToFileURL(path.join(__dirname, '../renderer/index.html')).href
+
+function appDocument(url: string) {
+  return url.split('#')[0] === new URL(rendererURL).href.split('#')[0]
 }
-ipcMain.handle('browser:list', event => { assertBrowserSender(event); return browserHost.list() })
-ipcMain.handle('browser:create', async (event, taskId: string) => {
-  assertBrowserSender(event)
+
+// A script in a preview or an unrelated document must never control Core.
+function trustedSender(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
+  return win && !win.isDestroyed() && event.sender === win.webContents &&
+    event.senderFrame === win.webContents.mainFrame && appDocument(event.senderFrame.url)
+}
+
+function handleDesktop(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!trustedSender(event)) throw new Error('Untrusted desktop controller')
+    return listener(event, ...args)
+  })
+}
+
+const requests = new HostRequests((kind, key, params) => {
+  win?.webContents.send('core:' + kind + '-request', { key, params })
+})
+ipcMain.on('core:requests-ready', (event, kind) => {
+  if (trustedSender(event) && (kind === 'permission' || kind === 'elicitation')) requests.listen(kind)
+})
+for (const kind of ['permission', 'elicitation'] as const) {
+  ipcMain.on('core:' + kind + '-response', (event, payload) => {
+    if (trustedSender(event) && typeof payload?.key === 'string') requests.answer(kind, payload.key, payload.result)
+  })
+}
+
+function customCliAvailable() {
+  if (app.isPackaged) return false
+  const file = process.env.OPENYAK_TEAM_CLI
+  if (!file || !path.isAbsolute(file)) return false
+  try {
+    accessSync(file, constants.X_OK)
+    return statSync(file).isFile()
+  } catch { return false }
+}
+
+const teamHost = new TeamHost(app.getPath('userData'),
+  process.env.OPENYAK_AGENT_TRANSPORT !== 'acp' && customCliAvailable(), (method, params) => {
+    if (!core) throw new Error('Core is not running')
+    return core.request(method, params)
+  })
+
+handleDesktop('team:host', () => teamHost.state)
+handleDesktop('settings:language', (_event, choice) => saveLanguage(app.getPath('userData'), choice))
+handleDesktop('team:set-host', (_event, patch) => teamHost.set(patch))
+async function goalFiles(projectId: unknown, goalId: unknown) {
+  if (!core || typeof projectId !== 'string' || typeof goalId !== 'string') throw new Error('Invalid goal')
+  const snapshot = await core.request('team.snapshot', { project_id: projectId }) as TeamSnapshot
+  return { userData: app.getPath('userData'), projectId, goalId, snapshot }
+}
+handleDesktop('team:workspace', async (_event, projectId, goalId) => {
+  const dir = await goalWorkspace(await goalFiles(projectId, goalId))
+  const error = await shell.openPath(dir)
+  if (error) throw new Error(error)
+})
+handleDesktop('team:preview', async (_event, projectId, goalId, relative) => {
+  const page = await loadGoalPreview(await goalFiles(projectId, goalId), relative)
+  if (win && !win.isDestroyed() && !shuttingDown) await showGoalPreview(win, page)
+})
+handleDesktop('team:export', async (_event, projectId, goalId, relative) =>
+  exportGoalFile(await goalFiles(projectId, goalId), relative, async name => {
+    if (!win || win.isDestroyed() || shuttingDown) return { canceled: true }
+    return dialog.showSaveDialog(win, {
+      title: t('Export file', '导出交付文件'),
+      defaultPath: path.join(app.getPath('downloads'), name),
+      buttonLabel: t('Export', '导出'),
+    })
+  }),
+)
+
+// Never display private prompts, answers, paths or approval details on a lock screen.
+const notices: Record<string, string> = {
+  decision: t('Your team needs a decision.', '团队有一项决定需要你处理。'),
+  delivered: t('Your team has delivered a goal.', '团队已交付一项目标。'),
+  failed: t('Work has stopped. Check project progress.', '团队遇到了问题，请查看项目进度。'),
+  digest: t('Your project update is ready.', '新的项目简报已就绪。'),
+  request: t('An action needs your approval.', '有一项操作正在等待你的确认。'),
+}
+const lastNotice = new Map<string, number>()
+function notify(kind: string, projectId?: string, seq?: number) {
+  if (shuttingDown || !teamHost.state.notifications || win?.isFocused() || !Object.hasOwn(notices, kind)) return
+  if (projectId && seq !== undefined) {
+    if ((lastNotice.get(projectId) ?? -1) >= seq) return
+    lastNotice.set(projectId, seq)
+  }
+  if (!Notification.isSupported()) return
+  const notification = new Notification({ title: 'OpenYak', body: notices[kind], silent: true })
+  notification.on('click', () => { if (!shuttingDown) showWindow() })
+  notification.show()
+}
+
+handleDesktop('browser:list', () => browserHost.list())
+handleDesktop('browser:create', async (_event, taskId: string) => {
   const root = await fileRoot(taskId)
   browserHost.ensure(taskId, root)
   await browserHost.command(taskId, { type: 'takeover' })
   return browserHost.command(taskId, { type: 'new' })
 })
-ipcMain.handle('browser:command', async (event, taskId: string, command: BrowserCommand) => {
-  assertBrowserSender(event)
+handleDesktop('browser:command', async (_event, taskId: string, command: BrowserCommand) => {
   return browserHost.command(taskId, command)
 })
 
@@ -119,19 +219,20 @@ function shellPath(): string | null {
   }
 }
 
-/**
- * The ACP adapters bundled with the app, one per agent, run with Electron's own Node.
- * Claude Code and Codex themselves ship inside the adapters; they use the sign-in the
- * user already has on this machine.
- */
+// Keep inactive providers out of both native prewarming and ACP discovery.
+// An existing login or an old Chat must never implicitly enable a provider.
+const enableClaude = !app.isPackaged && process.env.OPENYAK_ENABLE_CLAUDE === '1'
+
 function adapters(): Record<string, { command: string; args: string[]; env: Record<string, string> }> {
   const env = { ELECTRON_RUN_AS_NODE: '1' }
   return {
-    claude: {
-      command: process.execPath,
-      args: [require.resolve('@agentclientprotocol/claude-agent-acp/dist/index.js')],
-      env,
-    },
+    ...(enableClaude ? {
+      claude: {
+        command: process.execPath,
+        args: [require.resolve('@agentclientprotocol/claude-agent-acp/dist/index.js')],
+        env,
+      },
+    } : {}),
     codex: {
       command: process.execPath,
       args: [require.resolve('@agentclientprotocol/codex-acp/dist/index.js')],
@@ -151,76 +252,53 @@ function startCore(): CoreClient {
     '--adapters',
     JSON.stringify(adapters()),
     '--session-profiles',
-    JSON.stringify(agentHostProfiles()),
-    '--runtimes',
-    JSON.stringify(process.env.OPENYAK_AGENT_TRANSPORT === 'acp' ? {} : Object.fromEntries(
-      ['codex', 'claude'].map(agent => [agent, {
-        command: process.execPath,
-        args: [path.join(__dirname, 'runtime-worker.js'), agent],
-        env: { ELECTRON_RUN_AS_NODE: '1', ...browserHost.environment() },
-      }]),
-    )),
+    JSON.stringify(enableClaude ? agentHostProfiles() : {}),
   ]
-  if (import.meta.env.DEV) console.log(`[main] spawning core: ${binary} ${args.join(' ')}`)
-  const client = new CoreClient(binary, args)
-  const pendingRequests = new Map<string, () => void>()
-
+  // Core consumes and removes the launch map before starting workers. Keep
+  // browser registration credentials out of command-line arguments and logs.
+  const runtimes = process.env.OPENYAK_AGENT_TRANSPORT === 'acp' ? {} : Object.fromEntries(
+    ['codex', ...(enableClaude ? ['claude'] : []), ...(teamHost.state.custom_cli ? ['custom'] : [])].map(agent => [agent, {
+      command: process.execPath,
+      args: [path.join(__dirname, 'runtime-worker.js'), agent],
+      env: { ELECTRON_RUN_AS_NODE: '1', ...(agent === 'custom' ? {} : browserHost.environment()) },
+    }]),
+  )
+  const client = new CoreClient(binary, args, {
+    ...process.env, OPENYAK_LANGUAGE: language, OPENYAK_DESKTOP_RUNTIMES: JSON.stringify(runtimes),
+  })
   client.on('notification', (method: string, params: unknown) => {
-    if (method === 'runtime.request.closed') {
-      const id = (params as { request_id: string }).request_id
-      pendingRequests.get(id)?.()
+    if (method === 'runtime.request.closed') requests.cancel((params as { request_id: string }).request_id)
+    if (method === 'team.changed') {
+      const change = params as { kind?: string; project_id: string; seq: number }
+      if (change.kind) notify(change.kind, change.project_id, change.seq)
     }
     grantFromCoreNotification(method, params)
     win?.webContents.send('core:notification', { method, params })
   })
 
   client.on('request', (id: number | string, method: string, params: unknown) => {
-    if (!win) {
-      client.respondError(id, -32601, `Method not found: ${method}`)
+    if (method !== 'permission.request' && method !== 'elicitation.request') {
+      client.respondError(id, -32601, 'Unsupported runtime request')
       return
     }
-    if (method === 'elicitation.request') {
-      const request = params as { mode?: unknown; url?: unknown }
-      if (request.mode !== 'form' && request.mode !== 'url') {
-        client.respond(id, { action: 'cancel' })
-        return
-      }
-      const key = String(id)
-      const cleanup = () => {
-        ipcMain.off('core:elicitation-response', onResponse)
-        pendingRequests.delete(key)
-      }
-      const onResponse = (_e: Electron.IpcMainEvent, payload: { key: string; result: unknown }) => {
-        if (payload.key !== key || _e.sender !== win?.webContents) return
-        cleanup()
-        client.respond(id, payload.result ?? { action: 'cancel' })
-      }
-      ipcMain.on('core:elicitation-response', onResponse)
-      pendingRequests.set(key, cleanup)
-      win.webContents.send('core:elicitation-request', { key, params })
+    const kind = method === 'permission.request' ? 'permission' : 'elicitation'
+    if (!canPresentRequest(kind, String(id), params)) {
+      client.respond(id, kind === 'permission' ? { option_id: null } : { action: 'cancel' })
       return
     }
-    if (method !== 'permission.request') {
-      client.respondError(id, -32601, `Method not found: ${method}`)
-      return
-    }
-    const key = String(id)
-    const cleanup = () => {
-      ipcMain.off('core:permission-response', onResponse)
-      pendingRequests.delete(key)
-    }
-    const onResponse = (_e: Electron.IpcMainEvent, payload: { key: string; result: unknown }) => {
-      if (payload.key !== key || _e.sender !== win?.webContents) return
-      cleanup()
-      client.respond(id, payload.result ?? { option_id: null })
-    }
-    ipcMain.on('core:permission-response', onResponse)
-    pendingRequests.set(key, cleanup)
-    win.webContents.send('core:permission-request', { key, params })
+    requests.push(String(id), {
+      kind,
+      params,
+      respond: result => client.respond(id, result),
+    })
+    notify('request')
   })
 
   client.on('exit', (code: number | null, signal: string | null) => {
-    for (const cleanup of pendingRequests.values()) cleanup()
+    if (core === client) core = null
+    if (shuttingDown) return
+    requests.dispose()
+    teamHost.close()
     console.error(`[main] core exited: code=${code} signal=${signal}`)
     win?.webContents.send('core:exited', { code, signal })
   })
@@ -244,6 +322,7 @@ function createWindow(): void {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
+      additionalArguments: ['--openyak-language=' + language],
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -258,25 +337,43 @@ function createWindow(): void {
 
   if (import.meta.env.DEV) {
     win.webContents.on('console-message', (event) => {
-      console.log(`[renderer:${event.level}] ${event.message}`)
+      if (event.level === 'error') console.error(`[renderer] ${event.message}`)
     })
   }
 
+  win.webContents.on('will-navigate', event => {
+    if (!appDocument(event.url)) event.preventDefault()
+  })
+  win.webContents.on('did-start-navigation', event => {
+    if (event.isMainFrame && !event.isSameDocument) requests.detach()
+  })
+  win.on('close', event => {
+    if (!shuttingDown && teamHost.state.background && desktopShell) {
+      event.preventDefault()
+      win?.hide()
+    }
+  })
   win.on('closed', () => {
+    requests.detach()
     win = null
     void browserHost.unwatchAll()
   })
-  win.webContents.on('render-process-gone', () => { void browserHost.unwatchAll() })
+  win.webContents.on('render-process-gone', () => {
+    requests.detach()
+    void browserHost.unwatchAll()
+  })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  if (devRenderer) {
+    void win.loadURL(devRenderer)
   } else {
     void win.loadFile(path.join(__dirname, '../renderer/index.html'))
   }
 }
 
 function showWindow(): void {
+  if (shuttingDown) return
   if (!win || win.isDestroyed()) createWindow()
+  if (win!.webContents.isCrashed()) win!.webContents.reload()
   if (win!.isMinimized()) win!.restore()
   win!.show()
   win!.focus()
@@ -286,10 +383,14 @@ nativeTheme.on('updated', () => {
   win?.setBackgroundColor(windowBackground())
 })
 
-ipcMain.handle('core:request', async (_e, method: string, params: unknown) => {
+handleDesktop('core:request', async (_event, method: string, params: unknown) => {
+  checkRendererMethod(method, params)
   if (!core) throw new Error('core is not running')
   try {
     const result = await core.request(method, params)
+    if (method === 'project.delete' || method === 'project.update') teamHost.check(record(params).project_id)
+    if (method === 'bot.archive' || method === 'bot.update' || method === 'team.configure' || method === 'proposal.resolve')
+      teamHost.check(record(params).project_id, result as TeamSnapshot)
     if (method === 'chat.history') grantFromHistory(result)
     if (method === 'task.delete' && params != null && typeof params === 'object') {
       forgetArtifactGrants((params as { task_id?: unknown }).task_id)
@@ -304,13 +405,13 @@ ipcMain.handle('core:request', async (_e, method: string, params: unknown) => {
   }
 })
 
-ipcMain.handle('dialog:pick-directory', async () => {
+handleDesktop('dialog:pick-directory', async () => {
   const opts: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
 })
 
-ipcMain.handle('dialog:pick-files', async () => {
+handleDesktop('dialog:pick-files', async () => {
   const opts: Electron.OpenDialogOptions = {
     properties: ['openFile', 'openDirectory', 'multiSelections'],
   }
@@ -318,7 +419,7 @@ ipcMain.handle('dialog:pick-files', async () => {
   return r.canceled ? [] : r.filePaths
 })
 
-ipcMain.handle('diagram:save', async (_event, value: unknown) => {
+handleDesktop('diagram:save', async (_event, value: unknown) => {
   const options: Electron.SaveDialogOptions = {
     title: 'Save diagram',
     defaultPath: 'diagram.svg',
@@ -331,7 +432,7 @@ ipcMain.handle('diagram:save', async (_event, value: unknown) => {
   )
 })
 
-ipcMain.handle('image:save', async (_event, value: unknown) => {
+handleDesktop('image:save', async (_event, value: unknown) => {
   return saveImageAttachment(
     value,
     (image) => {
@@ -346,7 +447,7 @@ ipcMain.handle('image:save', async (_event, value: unknown) => {
   )
 })
 
-ipcMain.handle('shell:open-external', async (_event, value: unknown) => {
+handleDesktop('shell:open-external', async (_event, value: unknown) => {
   if (typeof value !== 'string') throw new Error('Expected an HTTPS URL')
   const url = new URL(value)
   if (url.protocol !== 'https:') throw new Error('Only HTTPS URLs can be opened')
@@ -358,22 +459,22 @@ const fileRoot = (task: unknown) => taskFileRoot(task, (method, params) => {
   return core.request(method, params)
 })
 
-ipcMain.handle('file:resolve', async (_event, task: unknown, reference: unknown) =>
+handleDesktop('file:resolve', async (_event, task: unknown, reference: unknown) =>
   resolveProjectFile(await fileRoot(task), reference),
 )
 
-ipcMain.handle('file:inspect', async (_event, task: unknown, reference: unknown) =>
+handleDesktop('file:inspect', async (_event, task: unknown, reference: unknown) =>
   inspectProjectFilePreview(await fileRoot(task), reference),
 )
 
-ipcMain.handle('file:open', async (_event, task: unknown, reference: unknown) => {
+handleDesktop('file:open', async (_event, task: unknown, reference: unknown) => {
   const file = await resolveProjectFile(await fileRoot(task), reference)
   if (!file) throw new Error('File is not available in the active project')
   const error = await shell.openPath(file.path)
   if (error) throw new Error(error)
 })
 
-ipcMain.handle('file:reveal', async (_event, task: unknown, reference: unknown) => {
+handleDesktop('file:reveal', async (_event, task: unknown, reference: unknown) => {
   const file = await resolveProjectFile(await fileRoot(task), reference)
   if (!file) throw new Error('File is not available in the active project')
   shell.showItemInFolder(file.path)
@@ -398,7 +499,7 @@ async function collectCodexPages(method: string, params: Record<string, unknown>
   return { data }
 }
 
-ipcMain.handle('codex:capabilities', async (_event, projectPath: unknown) => {
+handleDesktop('codex:capabilities', async (_event, projectPath: unknown) => {
   const cwds = typeof projectPath === 'string' && projectPath ? [projectPath] : []
   const calls = await Promise.allSettled([
     codexHost.request('skills/list', { cwds, forceReload: true }),
@@ -443,7 +544,7 @@ ipcMain.handle('codex:capabilities', async (_event, projectPath: unknown) => {
   return capability
 })
 
-ipcMain.handle('codex:skill-enabled', async (_event, pathValue: unknown, enabled: unknown) => {
+handleDesktop('codex:skill-enabled', async (_event, pathValue: unknown, enabled: unknown) => {
   if (typeof pathValue !== 'string' || typeof enabled !== 'boolean') throw new Error('Invalid skill update')
   const result = await codexHost.request<{ effectiveEnabled?: unknown }>('skills/config/write', {
     path: pathValue,
@@ -452,51 +553,72 @@ ipcMain.handle('codex:skill-enabled', async (_event, pathValue: unknown, enabled
   return result.effectiveEnabled === true
 })
 
-ipcMain.handle('artifact:inspect', async (_event, task: unknown, artifact: unknown) =>
+handleDesktop('artifact:inspect', async (_event, task: unknown, artifact: unknown) =>
   inspectArtifact(task, await fileRoot(task), artifact),
 )
 
-ipcMain.handle('artifact:open', async (_event, task: unknown, file: unknown) => {
+handleDesktop('artifact:open', async (_event, task: unknown, file: unknown) => {
   const error = await shell.openPath(resolveArtifactPath(task, await fileRoot(task), file))
   if (error) throw new Error(error)
 })
 
-ipcMain.handle('artifact:reveal', async (_event, task: unknown, file: unknown) => {
+handleDesktop('artifact:reveal', async (_event, task: unknown, file: unknown) => {
   shell.showItemInFolder(resolveArtifactPath(task, await fileRoot(task), file))
 })
 
-ipcMain.handle('theme:set', (_event, value: unknown) => {
+handleDesktop('theme:set', (_event, value: unknown) => {
   if (value !== 'system' && value !== 'light' && value !== 'dark') {
     throw new Error('Invalid theme preference')
   }
   nativeTheme.themeSource = value
 })
 
-app.whenReady().then(async () => {
-  await browserHost.start()
-  installArtifactProtocol()
-  installProjectFileProtocol()
-  core = startCore()
-  desktopShell = createDesktopShell(showWindow)
-  createWindow()
+let shuttingDown = false
 
-  app.on('activate', showWindow)
-})
+// Electron keys its singleton on userData. Tests and independent local profiles
+// set that path above, before obtaining the lock or connecting to Core.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('before-quit', desktopQuit({
+    dispose: async () => {
+      shuttingDown = true
+      teamHost.close()
+      requests.dispose()
+      desktopShell?.dispose()
+      desktopShell = null
+      const client = core
+      const stopped = new Promise<void>(resolve => {
+        if (!client) return resolve()
+        client.once('exit', () => resolve())
+        client.kill()
+      })
+      codexHost.kill()
+      await Promise.allSettled([stopped, browserHost.close()])
+    },
+    releaseLock: () => app.releaseSingleInstanceLock(),
+    quit: () => app.quit(),
+    exit: () => app.exit(0),
+  }))
+  app.on('second-instance', () => {
+    if (!shuttingDown && desktopShell) showWindow()
+  })
+  app.whenReady().then(async () => {
+    if (shuttingDown) return
+    await browserHost.start()
+    if (shuttingDown) return
+    installArtifactProtocol()
+    installProjectFileProtocol()
+    core = startCore()
+    desktopShell = createDesktopShell(showWindow)
+    createWindow()
+
+    app.on('activate', showWindow)
+  })
+}
 
 app.on('window-all-closed', () => {
-  // In development, quit with the window: a lingering windowless process keeps
-  // stale main code alive and later hot-loads renderer code it has no handlers for.
-  if (process.platform !== 'darwin' || !app.isPackaged) app.quit()
-})
-
-let shuttingDown = false
-app.on('before-quit', event => {
-  if (shuttingDown) return
-  shuttingDown = true
-  event.preventDefault()
-  desktopShell?.dispose()
-  desktopShell = null
-  core?.kill()
-  codexHost.kill()
-  void browserHost.close().finally(() => app.quit())
+  // Opting in normally hides the last window. Never leave an unreachable
+  // service behind if the tray or Core has already been disposed.
+  if (!shuttingDown && (!teamHost.state.background || !desktopShell)) app.quit()
 })

@@ -1,6 +1,10 @@
+import pkg from '../../../package.json' with { type: 'json' }
 import { createRequire } from 'node:module'
 import { JsonRpcProcess } from './json-rpc.ts'
 import { codexApproval } from './approval.ts'
+import { TeamTurn, teamEnvironment } from './team.ts'
+import { openCodexTeamThread, teamCodexArgs } from './team-codex.ts'
+import { parsePredictedReply, predictionSchema } from './codex-prediction.ts'
 import {
   array,
   object,
@@ -22,6 +26,9 @@ export class CodexDriver implements NativeDriver {
   private cwd = ''
   private values: ObjectValue = {}
   private defaultPolicy: ObjectValue = {}
+  private team?: TeamTurn
+  private structuredReply = false
+  private usage?: unknown
   private models: ObjectValue[] = []
   private skills: ObjectValue[] = []
   private parts = new Map<string, Part>()
@@ -39,12 +46,19 @@ export class CodexDriver implements NativeDriver {
   async open(p: OpenParams) {
     this.cwd = p.cwd
     this.values = p.config ?? {}
+    if (p.team) {
+      if (p.sessionId) throw new Error('Team attempts cannot resume a provider session')
+      this.team = new TeamTurn(p.team, this.sink)
+      this.values = { model: this.values.model }
+    }
     const binary = process.env.OPENYAK_CODEX_BIN
     this.rpc = new JsonRpcProcess(
       binary || process.execPath,
-      binary
-        ? ['app-server']
-        : [require.resolve('@openai/codex/bin/codex.js'), 'app-server'],
+      [
+        ...(binary ? [] : [require.resolve('@openai/codex/bin/codex.js')]),
+        'app-server',
+        ...(this.team ? teamCodexArgs : []),
+      ],
       (message) => {
         this.receive(message)
       },
@@ -53,12 +67,13 @@ export class CodexDriver implements NativeDriver {
         this.pending = null
         this.abortRequests()
       },
+      this.team ? teamEnvironment('codex') : undefined,
     )
     const init = await this.rpc.request('initialize', {
       clientInfo: {
         name: 'openyak',
         title: 'OpenYak',
-        version: '2.0.0-alpha.0',
+        version: pkg.version,
       },
       capabilities: { experimentalApi: true, requestAttestation: false },
     })
@@ -67,6 +82,15 @@ export class CodexDriver implements NativeDriver {
       transport: 'codex-app-server',
       ...init,
     })
+    if (this.team) {
+      const opened = await openCodexTeamThread(this.rpc, p.cwd, string(this.values.model), this.team)
+      this.threadId = string(object(opened.thread).id)
+      if (!this.threadId) throw new Error('Codex returned no team thread ID')
+      // Keep the validated thread profile. Re-supplying its ephemeral name
+      // on turn/start would ask Codex to find it in the user's on-disk config.
+      this.defaultPolicy = { approvalPolicy: 'never' }
+      return { sessionId: this.threadId }
+    }
     let cursor: unknown = undefined
     do {
       const models = await this.rpc.request('model/list', {
@@ -174,6 +198,7 @@ export class CodexDriver implements NativeDriver {
     ])
   }
   async configure(id: string, value: unknown) {
+    if (this.team) throw new Error('Team runtime settings are fixed for this attempt')
     if (this.pending) throw new Error('Message is running')
     if (id === 'model' && !this.models.some((m) => m.id === value))
       throw new Error('Unknown Codex model')
@@ -204,7 +229,10 @@ export class CodexDriver implements NativeDriver {
   }
   async prompt(blocks: ObjectValue[]): Promise<ObjectValue> {
     if (this.pending) throw new Error('A message is already running')
+    this.team?.begin()
+    this.structuredReply = this.team?.wantsPrediction === true
     this.parts.clear()
+    this.usage = undefined
     this.turnId = ''
     this.cancelRequested = false
     const input = blocks.flatMap<ObjectValue>((b) =>
@@ -236,6 +264,7 @@ export class CodexDriver implements NativeDriver {
     void this.rpc!.request('turn/start', {
       threadId: this.threadId,
       input,
+      ...(this.structuredReply ? { outputSchema: predictionSchema } : {}),
       ...turnOptions,
       ...(sandbox ? {} : this.defaultPolicy),
       ...(sandbox
@@ -269,14 +298,29 @@ export class CodexDriver implements NativeDriver {
         this.pending?.reject(e)
         this.pending = null
       })
-    return completion
+    return completion.finally(() => this.team?.end())
+  }
+  private publishDialog(turn: ObjectValue) {
+    // Codex can send the final text in deltas, an item or the completed turn.
+    for (const item of array(turn.items)) {
+      if (item.type === 'agentMessage') this.item(item, true)
+    }
+    for (const [key, part] of [...this.parts].reverse()) {
+      if (part.type !== 'text' || !part.text.trim() || object(part._meta?.codex).phase === 'commentary')
+        continue
+      const { answer, prediction } = parsePredictedReply(part.text)
+      if (answer.trim()) this.sink.part(key, { ...part, text: answer })
+      return this.team?.wantsPrediction ? prediction : undefined
+    }
   }
   private receive(m: ObjectValue) {
     const p = object(m.params),
       method = string(m.method),
       tid = string(p.threadId)
-    this.sink.event('provider.raw', m, tid)
-    if (method === 'skills/changed')
+    // The raw stream may include the suggestion. Only the parsed answer
+    // belongs in the transcript and diagnostic log.
+    if (!this.structuredReply) this.sink.event('provider.raw', m, tid)
+    if (method === 'skills/changed' && !this.team)
       void this.loadSkills().catch((error) =>
         this.sink.event('runtime.error', { message: String(error) }),
       )
@@ -338,14 +382,19 @@ export class CodexDriver implements NativeDriver {
     if (method === 'turn/completed') {
       const turn = object(p.turn),
         error = object(turn.error)
-      if (turn.status === 'failed')
+      if (turn.status === 'failed' || (this.team && !['completed', 'interrupted'].includes(string(turn.status))))
         this.pending?.reject(
           new Error(string(error.message) || 'Codex message failed'),
         )
-      else
+      else {
+        const prediction = this.structuredReply && this.pending && !this.cancelRequested &&
+          turn.status === 'completed' ? this.publishDialog(turn) : undefined
         this.pending?.resolve({
           stopReason: turn.status === 'interrupted' ? 'cancelled' : 'end_turn',
+          ...(prediction ? { prediction } : {}),
+          ...(this.team && this.usage ? { _meta: { usage: this.usage } } : {}),
         })
+      }
       this.pending = null
       this.turnId = ''
       this.abortRequests()
@@ -376,12 +425,15 @@ export class CodexDriver implements NativeDriver {
       if (old?.type === 'tool_call')
         this.put(key, { ...old, output: (old.output || '') + string(p.delta) })
     }
-    if (method === 'thread/tokenUsage/updated')
+    if (method === 'thread/tokenUsage/updated') {
+      this.usage = object(p.tokenUsage).total
       this.sink.event('usage.updated', p)
+    }
     if (method === 'turn/plan/updated') this.sink.event('plan.updated', p)
   }
   private put(key: string, part: Part) {
     this.parts.set(key, part)
+    if (this.structuredReply && part.type === 'text') return
     this.sink.part(key, part)
   }
   private item(item: ObjectValue, done: boolean) {
@@ -440,6 +492,7 @@ export class CodexDriver implements NativeDriver {
       commandExecution: 'execute',
       fileChange: 'edit',
       mcpToolCall: 'other',
+      dynamicToolCall: 'other',
       webSearch: 'search',
       imageView: 'read',
       imageGeneration: 'other',
@@ -510,7 +563,24 @@ export class CodexDriver implements NativeDriver {
     this.approvals.set(id, controller)
     try {
       let result: unknown
-      if (
+      if (this.team && method === 'item/tool/call') {
+        // Dynamic tools are scoped to this exact live thread, never a child
+        // agent or a stale turn. The Rust worker binding supplies identity.
+        const valid = this.pending && !this.cancelRequested && this.turnId &&
+          p.threadId === this.threadId && p.turnId === this.turnId &&
+          this.team.dynamicTool && p.tool === this.team.dynamicTool.name && p.namespace == null
+        const reply = valid
+          ? await this.team.stage(p.arguments)
+          : { ok: false, error: 'Team tool does not belong to this turn' }
+        result = {
+          contentItems: [{ type: 'inputText', text: JSON.stringify(reply) }],
+          success: reply.ok,
+        }
+      } else if (this.team && method === 'item/permissions/requestApproval') {
+        result = { permissions: {}, scope: 'turn' }
+      } else if (this.team && ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(method)) {
+        result = { decision: 'decline' }
+      } else if (
         method === 'item/tool/requestUserInput' ||
         method === 'tool/requestUserInput'
       ) {
@@ -612,6 +682,7 @@ export class CodexDriver implements NativeDriver {
     this.approvals.clear()
   }
   async cancel() {
+    this.team?.end()
     this.cancelRequested = true
     this.abortRequests()
     if (this.turnId)
@@ -621,6 +692,7 @@ export class CodexDriver implements NativeDriver {
       })
   }
   close() {
+    this.team?.end()
     this.abortRequests()
     this.rpc?.close()
   }

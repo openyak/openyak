@@ -22,12 +22,13 @@ export class JsonRpcProcess {
     args: string[],
     receive: (message: ObjectValue) => void,
     onExit: (error: Error) => void,
+    env: NodeJS.ProcessEnv = process.env,
   ) {
     this.receive = receive
     this.onExit = onExit
     this.child = spawn(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
     })
     createInterface({ input: this.child.stdout }).on('line', (line) => {
       let message: ObjectValue

@@ -1,3 +1,4 @@
+import pkg from '../../package.json' with { type: 'json' }
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
@@ -55,7 +56,7 @@ export class CodexHostClient {
         this.ready = null
       })
       this.send('initialize', {
-        clientInfo: { name: 'openyak', title: 'OpenYak', version: '2.0.0-alpha.0' },
+        clientInfo: { name: 'openyak', title: 'OpenYak', version: pkg.version },
         capabilities: { requestAttestation: false },
       })
         .then(() => resolve())

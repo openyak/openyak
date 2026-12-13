@@ -1,0 +1,236 @@
+/* Organization view. Lists carry the hierarchy in both layouts. */
+.tm-page.tm-roster {
+  max-width: 1180px;
+  padding: 32px clamp(24px, 4vw, 48px) 50px;
+}
+.tm-roster-header { max-width: 944px; margin-inline: auto; }
+.tm-roster-header .tm-actions { margin-left: auto; }
+.tm-roster-header > .tm-sub { padding-top: 3px; }
+.tm-roster .tm-directory {
+  --branch-line: light-dark(#c5c5c5, #575757);
+  --node-line: light-dark(#dedede, #434343);
+  --node-bg: light-dark(#fff, #282828);
+  --half-gap: 25px;
+  margin-top: 28px;
+  container-type: inline-size;
+}
+.tm-org-chart, .tm-org-outline { margin-inline: auto; }
+.tm-owner {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-weight: 550;
+}
+.tm-owner svg { color: var(--text-secondary); }
+.tm-reports, .tm-branch { list-style: none; padding: 0; margin: 0; position: relative; }
+.tm-node { position: relative; min-width: 0; }
+.tm-directory-member {
+  background: var(--node-bg);
+  border-radius: 14px;
+  border: 1px solid var(--node-line);
+  padding: 13px 15px 11px;
+  min-width: 0;
+}
+.tm-shell .tm-member-profile {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+.tm-member-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tm-member-id .tm-face { color: var(--text); width: 20px; }
+.tm-member-id strong { font-size: 15px; }
+.tm-member-id strong.tm-name { min-width: min(2em, 25%); }
+.tm-member-id .tm-role { color: var(--text-secondary); font-size: 13px; max-width: 42%; min-width: min(2em, 20%); }
+.tm-member-id .tm-member-state {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  margin-left: auto;
+}
+.tm-member-id .working { color: var(--tm-green); }
+.tm-member-brief {
+  margin-block: 8px;
+  line-height: 20px;
+  min-height: 40px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.tm-member-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline: -5px;
+}
+.tm-shell .tm-member-tools :is(.icon-btn, .tm-chat-link) {
+  height: 28px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+}
+.tm-member-tools .icon-btn { width: 28px; }
+.tm-shell .tm-chat-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  padding-inline: 6px 8px;
+  font-size: 13px;
+}
+.tm-shell .tm-member-tools button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.tm-directory-member:has(.tm-member-profile:is(:hover,:focus-visible)) { border-color: var(--border-strong); }
+.tm-directory-member:has(.tm-member-profile:hover) .tm-member-brief { color: var(--text); }
+.tm-shell .tm-fold {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--branch-line);
+  border-radius: 12px;
+  min-width: 22px;
+  height: 22px;
+  padding-inline: 3px;
+  display: flex;
+  gap: 1px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  background: var(--node-bg);
+  color: var(--text-secondary);
+}
+.tm-shell .tm-fold::before { content: ""; position: absolute; inset: -4px; }
+.tm-shell .tm-fold[aria-expanded=false] { padding-inline: 8px 4px; }
+.tm-shell .tm-fold[aria-expanded=true] svg { transform: rotate(180deg); }
+.tm-shell .tm-fold:hover { color: var(--text); border-color: var(--text-tertiary); }
+
+/* One centered stem per manager, then a rounded fork across the child centers. */
+.tm-org-chart .tm-owner { margin-inline: auto; }
+.tm-org-chart .tm-reports {
+  display: flex;
+  width: 100%;
+  padding-top: var(--half-gap);
+}
+.tm-org-chart > .tm-reports { --half-gap: 18px; }
+.tm-org-chart .tm-branch {
+  flex-basis: 0;
+  min-width: 0;
+  padding-top: var(--half-gap);
+}
+.tm-org-chart .tm-branch .tm-reports { --half-gap: 25px; }
+.tm-org-chart .tm-node { width: min(270px, 100% - 24px); margin-inline: auto; }
+.tm-org-chart .tm-fold { left: 50%; bottom: 0; transform: translate(-50%,50%); }
+.tm-org-chart :is(.tm-reports,.tm-branch)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: var(--half-gap);
+  box-sizing: border-box;
+  border-left: 1.5px solid var(--branch-line);
+}
+.tm-org-chart .tm-branch:first-child:not(:only-child)::before {
+  width: 50%;
+  border-top: 1.5px solid var(--branch-line);
+  border-top-left-radius: 10px;
+}
+.tm-org-chart .tm-branch:last-child:not(:only-child)::before {
+  left: 0;
+  width: calc(50% + 1px);
+  border: solid var(--branch-line);
+  border-width: 1.5px 1.5px 0 0;
+  border-top-right-radius: 10px;
+}
+.tm-org-chart .tm-branch:not(:first-child,:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  border-top: 1.5px solid var(--branch-line);
+}
+
+/* Preserve the same reading order without horizontal panning on smaller windows. */
+.tm-org-outline { --level: clamp(18px, 5cqi, 32px); }
+.tm-org-outline .tm-reports { margin-left: 20px; }
+.tm-org-outline .tm-owner { margin-left: 10px; }
+.tm-org-outline .tm-branch { padding: 12px 0 0 var(--level); }
+.tm-org-outline .tm-branch::before,
+.tm-org-outline .tm-branch:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-left: 1.5px solid var(--branch-line);
+}
+.tm-org-outline .tm-branch::before {
+  height: 42px;
+  width: var(--level);
+  border-bottom: 1.5px solid var(--branch-line);
+  border-bottom-left-radius: 10px;
+}
+.tm-org-outline .tm-fold { right: 12px; top: 13px; }
+.tm-org-outline .tm-node:has(.tm-fold) .tm-member-id { padding-right: 44px; }
+.tm-org-outline .tm-directory-member { padding-block: 11px 8px; }
+.tm-org-outline .tm-member-brief { min-height: 0; margin-block: 4px; }
+
+/* Compact rows keep a small team in view on a laptop. The two rows of controls
+   separate again when a deeply indented branch has too little room. */
+.tm-org-outline .tm-node { container: member / inline-size; min-width: 216px; }
+@container member (min-width: 348px) {
+  .tm-directory-member { --actions: 154px; padding-bottom: 10px; }
+  .tm-org-outline .tm-member-id { padding-right: var(--actions); }
+  .tm-org-outline .tm-node:has(.tm-fold) .tm-member-id { padding-right: calc(var(--actions) + 42px); }
+  .tm-org-outline .tm-member-tools { position: absolute; top: 10px; right: 16px; }
+  .tm-org-outline .tm-node:has(.tm-fold) .tm-member-tools { right: 59px; }
+  .tm-org-outline .tm-member-brief { margin-block: 7px 0; }
+}
+@container member (min-width: 348px) and (max-width: 450px) {
+  .tm-directory-member { --actions: 124px; }
+  .tm-shell .tm-member-tools .tm-chat-link { width: 28px; font-size: 0; }
+}
+@container member (max-width: 347px) {
+  .tm-org-outline .tm-member-id .tm-role { max-width: 31%; }
+}
+.tm-org-outline .tm-reports.tm-deep { margin-left: 8px; --level: 14px; }
+
+.tm-member-menu, .tm-member-detail {
+  position: fixed;
+  inset: auto;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  margin: 5px 0;
+  padding: 4px;
+  border: 0;
+  box-shadow: 0 1px 5px #0002, 0 8px 28px light-dark(#0002, #0006);
+  min-width: 148px;
+  border-radius: 11px;
+  background: light-dark(#fff, #333);
+  color: var(--text);
+  font-size: 13px;
+}
+.tm-member-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.tm-member-detail {
+  position-area: bottom;
+  position-try-fallbacks: flip-block;
+  width: min(344px, 80vw);
+  max-height: min(360px, 45vh);
+  padding: 16px 18px;
+  overflow: auto;
+  user-select: text;
+}
+.tm-directory .tm-member-detail .tm-member-id { flex-wrap: wrap; padding-right: 0; }
+.tm-directory .tm-member-detail .tm-member-id .tm-role { max-width: 100%; }
+.tm-shell .tm-member-detail > .tm-sub:not(.md *) { margin-block: 6px 10px; }
+.tm-member-detail .tm-text { line-height: 1.7; }
+@media (prefers-reduced-motion: no-preference) {
+  .tm-directory-member, .tm-shell .tm-fold { transition: border-color .14s; }
+  .tm-fold svg { transition: transform .14s; }
+}
+@container main-workspace (max-width: 620px) {
+  .tm-page.tm-roster { padding: 18px 22px 32px; }
+  .tm-roster .tm-directory { margin-top: 16px; }
+  .tm-roster-header > .tm-sub { display: none; }
+}

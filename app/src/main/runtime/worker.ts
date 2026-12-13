@@ -1,17 +1,17 @@
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { CodexDriver } from './codex'
-import { ClaudeDriver } from './claude'
 import {
   array,
   object,
   string,
   type RuntimeSink,
+  type NativeDriver,
   type OpenParams,
 } from './protocol'
 
 const provider = process.argv[2]
-if (provider !== 'codex' && provider !== 'claude')
+if (!['codex', 'claude', 'custom'].includes(provider))
   throw new Error('Unknown native runtime')
 const epoch = randomUUID()
 // Never pass the host-wide registration secret into agent subprocesses/tools.
@@ -64,8 +64,17 @@ const sink: RuntimeSink = {
       send({ id, method, params })
     }),
 }
-const driver =
-  provider === 'codex' ? new CodexDriver(sink) : new ClaudeDriver(sink)
+async function createDriver(): Promise<NativeDriver> {
+  if (provider === 'codex') return new CodexDriver(sink)
+  if (import.meta.env.CODEX_ONLY) throw new Error('This build supports Codex only')
+  if (provider === 'claude') {
+    const { ClaudeDriver } = await import('./claude')
+    return new ClaudeDriver(sink)
+  }
+  const { CustomTeamDriver } = await import('./custom')
+  return new CustomTeamDriver(sink)
+}
+const startup = createDriver()
 const lines = createInterface({ input: process.stdin })
 lines.on('line', (line) => {
   let m: Record<string, unknown>
@@ -84,11 +93,21 @@ lines.on('line', (line) => {
     return
   }
   const run = async () => {
+    const driver = await startup
     const p = object(m.params)
     switch (m.method) {
       case 'session.open': {
         const host = browserHostOrigin
-        if (host && p.taskId) {
+        if (p.team != null) {
+          const team = object(p.team)
+          if (typeof team.write !== 'boolean' || typeof team.tools !== 'boolean' ||
+            (team.proposals !== undefined && typeof team.proposals !== 'boolean') ||
+            (team.predictions !== undefined && typeof team.predictions !== 'boolean') ||
+            (team.predictions && !team.proposals) ||
+            (team.proposals && provider !== 'codex'))
+            throw new Error('Invalid team profile')
+          delete p.browserMcpUrl
+        } else if (host && p.taskId) {
           const response = await fetch(`${host}/session`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${browserHostSecret}`, 'Content-Type': 'application/json' },
@@ -131,7 +150,7 @@ let closing = false
 function close() {
   if (closing) return
   closing = true
-  driver.close()
+  void startup.then(driver => driver.close())
   for (const p of pending.values()) {
     p.cleanup()
     p.resolve({ action: 'cancel', option_id: null })

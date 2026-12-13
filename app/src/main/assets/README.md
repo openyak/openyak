@@ -1,20 +1,20 @@
-# OpenYak desktop branding
+# OpenYak desktop icons
 
-Brand reference copies, the current banner and design guidance live in
-[`brandkit/`](../../../../brandkit/README.md). Keep these runtime copies here for
-electron-vite asset bundling; sync explicitly if the source logo changes.
+The [brandkit](../../../../brandkit/README.md) holds the source artwork.
+Keep the PNG copies here in sync when the originals change. They originate
+from `desktop-tauri/src-tauri/icons/` in v1 commit
+`8ecb61f80c351402182340be3790dd03fb016f2a`.
 
-Original, unmodified assets from `origin/legacy/v1` commit
-`8ecb61f80c351402182340be3790dd03fb016f2a`:
+[desktop-shell.ts](../desktop-shell.ts) imports runtime assets with `?asset`
+so electron-vite includes them in development and production builds.
 
-- `desktop-tauri/src-tauri/icons/macos-icon-1024.png`: Dock/window icon.
-- `desktop-tauri/src-tauri/icons/tray-template@2x.png`: macOS template artwork.
-- `desktop-tauri/src-tauri/icons/tray-template.png`: original 1x companion.
+- `macos-icon-1024.png` is the Dock and window icon. It matches
+  [app-icon-1024.png](../../../../brandkit/logos/app-icon-1024.png), the
+  source for the packaged macOS app's ICNS icon.
+- `tray-template@2x.png` supplies both menu bar representations at a height
+  of 18 logical pixels. macOS handles light and dark tinting.
+  `tray-template.png` preserves the original 1× artwork for reference.
 
-The menu bar image is normalized at runtime to 18 logical pixels high with
-explicit 1x/2x representations; macOS handles light/dark template tinting.
-Use `?asset` imports so electron-vite includes resources in both dev and build
-outputs. Do not overwrite the installed Electron.app icon or its Info.plist.
-
-v2 does not yet have an installer/packager. Runtime Dock branding is implemented
-here; future macOS packaging must also configure the bundle's ICNS icon.
+On an Apple silicon Mac, run `npm run package:mac` from the repository root
+to build the app, then `npm run test:package` to smoke-test it. The packager
+works on a copy of Electron.app. See the [packaging guide](../../../../docs/packaging.md).

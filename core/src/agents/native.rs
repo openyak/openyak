@@ -46,9 +46,14 @@ impl Connection {
         commands: &mut mpsc::UnboundedReceiver<Command>,
         cancels: &mut mpsc::UnboundedReceiver<()>,
     ) -> Result<(), String> {
-        let mut child = tokio::process::Command::new(&spec.command)
-            .args(&spec.args)
-            .envs(&spec.env)
+        let mut command = tokio::process::Command::new(&spec.command);
+        command.args(&spec.args).envs(&spec.env);
+        if crate::team::is_internal(&self.task_id) {
+            command
+                .env_remove("OPENYAK_BROWSER_HOST")
+                .env_remove("OPENYAK_BROWSER_SECRET");
+        }
+        let mut child = command
             .current_dir(&self.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -87,8 +92,30 @@ impl Connection {
                 };
                 let id = v["id"].as_str();
                 if let Some(method) = v["method"].as_str() {
-                    let p = v["params"].clone();
+                    let mut p = v["params"].clone();
                     if let Some(id) = id {
+                        if method == "team.action" {
+                            let result = match crate::team::stage(&updates.ctx, &updates.task_id, p)
+                            {
+                                Ok(()) => json!({"ok":true}),
+                                Err(e) => json!({"ok":false,"error":e.to_string()}),
+                            };
+                            let _ = tx.send(json!({"id":id,"result":result}));
+                            continue;
+                        }
+                        if crate::team::is_internal(&updates.task_id)
+                            && (!matches!(method, "permission.request" | "elicitation.request")
+                                || !crate::team::scope_request(
+                                    &updates.ctx,
+                                    &updates.task_id,
+                                    &mut p,
+                                ))
+                        {
+                            let _ = tx.send(
+                                json!({"id":id,"result":{"action":"cancel","option_id":null}}),
+                            );
+                            continue;
+                        }
                         let key = new_id();
                         let (answer, reply) = oneshot::channel();
                         updates.ctx.register_elicitation(key.clone(), answer);
@@ -96,7 +123,6 @@ impl Connection {
                             .lock()
                             .unwrap()
                             .insert(id.to_string(), key.clone());
-                        let mut p = p;
                         p["request_id"] = json!(key);
                         p["task_id"] = json!(updates.task_id);
                         p["agent"] = json!(updates.agent);
@@ -197,13 +223,18 @@ impl Connection {
             .ctx
             .store
             .config_values(&self.task_id, &self.agent)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect::<serde_json::Map<_, _>>();
+        let mut open =
+            json!({"taskId":self.task_id,"cwd":self.cwd,"sessionId":saved,"config":configs});
+        if crate::team::is_internal(&self.task_id) {
+            open["team"] =
+                crate::team::profile(&self.ctx, &self.task_id).map_err(|e| e.to_string())?;
+        }
         let opened = tokio::time::timeout(
             Duration::from_secs(90),
-            client.request(
-                "session.open",
-                json!({"taskId":self.task_id,"cwd":self.cwd,"sessionId":saved,"config":configs}),
-            ),
+            client.request("session.open", open),
         )
         .await
         .map_err(|_| "native runtime startup timed out".to_string())??;
@@ -231,6 +262,10 @@ impl Connection {
                     let mut live = Live::new(job.assistant_message_id);
                     live.cursor_agent = Some(key.clone());
                     *self.live.lock().unwrap() = Some(live);
+                    if crate::team::is_internal(&self.task_id) {
+                        crate::team::profile(&self.ctx, &self.task_id)
+                            .map_err(|e| e.to_string())?;
+                    }
                     let prompt = client.request("turn.start", json!({"input":input}));
                     tokio::pin!(prompt);
                     let mut cancel_deadline: Option<tokio::time::Instant> = None;
@@ -255,6 +290,11 @@ impl Connection {
                             }
                         }
                     };
+                    let prediction = result
+                        .as_ref()
+                        .ok()
+                        .and_then(|v| v["prediction"].as_str())
+                        .map(str::to_owned);
                     if let Some(live) = self.live.lock().unwrap().take() {
                         self.finish(
                             live,
@@ -263,6 +303,11 @@ impl Connection {
                                     .map_err(|e| e.to_string())
                             }),
                         );
+                    }
+                    if let Some(text) = prediction {
+                        if crate::team::is_internal(&self.task_id) {
+                            crate::team::publish_prediction(&self.ctx, &self.task_id, &text);
+                        }
                     }
                 }
                 Command::SetConfig {

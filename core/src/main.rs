@@ -6,6 +6,7 @@ mod file_outputs;
 mod handoff;
 mod rpc;
 mod store;
+mod team;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -118,13 +119,15 @@ fn main() -> Result<()> {
     // session. Core hosting an adapter is not a nested session, so drop the marker before
     // any thread exists (env mutation is only safe while single-threaded).
     std::env::remove_var("CLAUDECODE");
+    let desktop_runtimes = std::env::var("OPENYAK_DESKTOP_RUNTIMES").ok();
+    std::env::remove_var("OPENYAK_DESKTOP_RUNTIMES");
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(run())
+        .block_on(run(desktop_runtimes))
 }
 
-async fn run() -> Result<()> {
+async fn run(desktop_runtimes: Option<String>) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -136,6 +139,15 @@ async fn run() -> Result<()> {
     let args = Args::parse();
     std::fs::create_dir_all(&args.data_dir)
         .with_context(|| format!("create {}", args.data_dir.display()))?;
+    // Keep another Core from reaping live attempts in this data directory.
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(args.data_dir.join("core.lock"))?;
+    lock.try_lock()
+        .context("Another OpenYak Core is using this data directory")?;
     let projectless_dir = args.data_dir.join("projectless");
     std::fs::create_dir_all(&projectless_dir)
         .with_context(|| format!("create {}", projectless_dir.display()))?;
@@ -148,7 +160,7 @@ async fn run() -> Result<()> {
         Some(json) => serde_json::from_str(json).context("parse --session-profiles")?,
         None => HashMap::new(),
     };
-    let runtimes = match &args.runtimes {
+    let runtimes = match args.runtimes.as_ref().or(desktop_runtimes.as_ref()) {
         Some(json) => serde_json::from_str(json).context("parse --runtimes")?,
         None => HashMap::new(),
     };
@@ -164,15 +176,20 @@ async fn run() -> Result<()> {
         }
     });
 
+    let mut agents = AgentPool::new(adapters, session_profiles).with_runtimes(runtimes);
+    if desktop_runtimes.is_some() {
+        agents = agents.configured_only();
+    }
     let ctx = Arc::new(Ctx {
         store,
         out: Outbound(out_tx),
-        agents: AgentPool::new(adapters, session_profiles).with_runtimes(runtimes),
+        agents,
         projectless_dir: projectless_dir.to_string_lossy().into_owned(),
         permissions: Mutex::default(),
         elicitations: Mutex::default(),
     });
 
+    team::start(&ctx)?;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {

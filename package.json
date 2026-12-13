@@ -1,9 +1,9 @@
 {
   "name": "openyak",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0-alpha.1",
   "private": true,
   "license": "Apache-2.0",
-  "description": "OpenYak — One chat. Every agent. A universal interface for AI agents running on your computer",
+  "description": "OpenYak — Talk to your project lead and let your team of Bots deliver.",
   "workspaces": [
     "app"
   ],
@@ -11,7 +11,13 @@
     "build:core": "cargo build --release --manifest-path core/Cargo.toml",
     "dev": "npm run build:core && npm run dev -w app",
     "build": "npm run build:core && npm run build -w app",
-    "check": "cargo test --manifest-path core/Cargo.toml && npm run test -w app && npm run check -w app"
+    "check": "cargo test --manifest-path core/Cargo.toml && npm run test -w app && npm run check -w app",
+    "package:mac": "node app/scripts/package-mac.mjs",
+    "test:package": "node app/scripts/packaged-mac-smoke.mjs app/release/mac-arm64/OpenYak.app",
+    "brand": "node brandkit/render.mjs",
+    "press": "npm run brand && node brandkit/press.mjs",
+    "screenshots": "npm run build && node app/scripts/team-showcase.mjs",
+    "screenshots:mac": "node app/scripts/team-showcase.mjs --packaged"
   },
   "allowScripts": {
     "electron@44.1.1": true

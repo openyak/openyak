@@ -10,6 +10,13 @@ import type {
 } from '../shared/protocol'
 
 const api: OpenYakApi = {
+  language: process.argv.includes('--openyak-language=zh-CN') ? 'zh-CN' : 'en',
+  saveLanguage: choice => ipcRenderer.invoke('settings:language', choice),
+  teamHost: () => ipcRenderer.invoke('team:host'),
+  setTeamHost: patch => ipcRenderer.invoke('team:set-host', patch),
+  showGoalWorkspace: (projectId, goalId) => ipcRenderer.invoke('team:workspace', projectId, goalId),
+  previewGoalFile: (projectId, goalId, file) => ipcRenderer.invoke('team:preview', projectId, goalId, file),
+  exportGoalFile: (projectId, goalId, file) => ipcRenderer.invoke('team:export', projectId, goalId, file),
   browserList: () => ipcRenderer.invoke('browser:list'),
   browserCreate: taskId => ipcRenderer.invoke('browser:create', taskId),
   browserCommand: (taskId, command) => ipcRenderer.invoke('browser:command', taskId, command),
@@ -44,6 +51,7 @@ const api: OpenYakApi = {
         .then((result) => ipcRenderer.send('core:permission-response', { key: msg.key, result }))
     }
     ipcRenderer.on('core:permission-request', listener)
+    ipcRenderer.send('core:requests-ready', 'permission')
     return () => ipcRenderer.off('core:permission-request', listener)
   },
 
@@ -58,6 +66,7 @@ const api: OpenYakApi = {
         .then((result) => ipcRenderer.send('core:elicitation-response', { key: msg.key, result }))
     }
     ipcRenderer.on('core:elicitation-request', listener)
+    ipcRenderer.send('core:requests-ready', 'elicitation')
     return () => ipcRenderer.off('core:elicitation-request', listener)
   },
 

@@ -1,5 +1,106 @@
 # Core protocol (app ⇄ core)
 
+## Project team operations
+
+The [shared TypeScript contract](../app/src/shared/team.ts) lists fields and RPC
+methods. Use `project.managed` for a directory supplied by OpenYak. A
+`team.snapshot` includes a monotonically increasing project sequence. Each
+successful mutation returns the updated snapshot. Refresh on `team.changed` and
+discard older sequences. Reuse the same client ID to retry an identical
+`dialog.send` or `goal.create` request. `team.portfolio` provides the project list
+and pending decision counts. `team.diagnostics` requires the owning project ID.
+
+On first entry, the desktop calls `team.bootstrap` with `project_id` unless the
+owner chose manual setup. An enabled project with Codex and no past or present
+members receives two Bots and one local greeting. Repeating the call returns
+the same state without advancing the sequence. The immutable `system_role` of
+each default Bot identifies the lead (`lead`, the initial contact) and the
+secretary (`secretary`). Both report to the owner. Only the lead starts with
+permission to write in an assigned goal's isolated copy. Setup starts no
+turns, goals or schedules. `welcome:`, `secretary:` and `schedule:` are reserved
+client ID prefixes.
+
+For local Codex dialogs the renderer can opt into next-message suggestions
+with `dialog.send {predictions: true, ...}`. The worker asks for an answer
+and an optional `next_prompt` in the same turn. After a successful plain
+reply, Core can emit `team.prediction {project_id, bot_id, client_id, text}`.
+This notification is transient. It never authorizes work, changes a message
+or advances the project sequence. Ignore it if the client ID no longer
+matches the current dialog. External callers, scheduled reports and proposals
+cannot deliver predictions.
+
+Local Codex dialogs may stage a single `team_propose` draft. Core publishes it
+in `proposals` only after a successful turn. Its ID matches the reply message.
+A goal draft has a title and objective. A team draft contains up to eight
+create/update operations. A manager reference can name a Bot in the lead's
+branch, `owner` for the project owner, or `new:0` for a Bot created by the first
+change in the same plan (zero-based, earlier creations only).
+
+Direct reports to the project owner can propose `action=brief` with `text`
+and a complete Markdown `project_brief` (up to 8,000 characters). A goal or
+team draft can also include this field. Confirmation applies both changes
+atomically. Local members receive the approved brief in their prompt.
+External calls receive no shared brief. The desktop can edit or clear the
+brief via `team.brief` with `project_id`, `project_brief` and `revision` matching
+the snapshot's `brief_revision`. Changes retire outstanding drafts that would
+overwrite the brief and invalidate stale in-flight brief suggestions.
+
+The desktop calls `proposal.resolve` with `project_id`, `proposal_id` and boolean
+`approve`. Only a pending draft can be resolved. Approval queues one goal for
+the contact or applies the reviewed roster edits in the same transaction.
+Bots hired by proposal use Codex without write access. Dismissal leaves work and membership
+unchanged. A newer draft of the same kind from the same Bot supersedes the old
+one. Pending proposals count toward the decision inbox and portfolio.
+
+Goal drafts can name a final `reviewer_id`, request `read_only` work and
+select a delivered `base_goal_id`. A dialog can specify `"source"` for a fresh
+start. Core resolves the source before confirmation and pins it in the draft.
+In `goal.create`, explicit null starts from the project directory. An omitted
+base defaults to the latest local file delivery for managed projects. An
+imported directory, scheduled goal or external request starts from the project
+directory by default. A directory change increments `source_revision` and
+invalidates earlier versions as inputs.
+
+Assignments declare `requires_write`. Core checks the batch before enqueueing
+it. The designated reviewer cannot be a producer on the same goal. Review
+runs read-only. A rejection or a change to the root submission's file digest
+during review returns the candidate for bounded rework. The reviewed Work
+retains `review_note`. Superseded attempts retain their original failure and
+finish time alongside `superseded_at`.
+
+A delivered Goal can include a tree SHA-256 in `delivery_hash`, up to 128
+relative `artifacts` and their `artifact_hashes`. Managed projects archive
+the eligible files by digest. Continuations verify a separate copy of that
+version before making it available. Older deliveries without a digest use
+their scoped workspace. The desktop verifies individual files before
+preview or export. Neither operation publishes or merges a change.
+
+For a recurring request, a local dialog can propose `action=schedule`.
+`schedule.op` is `create`, `update`, `pause`, `resume`, or `cancel`. A creation
+names the project member in `bot_id`, a `kind` of `report` or `goal`, an
+`instruction` and either local `time` (HH:MM) with optional `weekdays`
+(ISO Monday 1 through Sunday 7, empty for daily) or `every_minutes`.
+Edits use `schedule_id` and only the changed fields. The remaining operations
+only require that ID. Core resolves a full `schedule_preview` for review.
+Confirmation installs the rule or changes it atomically. A report runs as a
+read-only turn of the designated Bot without proposal tools, shell, workspace
+or private chat history. Only recurring goals enter the work queue. Existing
+interval digests still render from stored progress without a model call.
+
+An active default secretary receives a short local message linked to the
+goal on delivery, a request for a decision, interruption or an automatic
+pause. A `deliver` action can supply an `owner_summary` of up to 240 characters.
+Core publishes it as the goal summary and secretary update only after acceptance.
+The complete result stays with the responsible Bot. These notices use the same
+transaction as the work event and consume no extra model turns.
+
+Only native workers can stage a `team.action`. Core derives identity from its
+single-use task binding. Bound Tasks stay out of `task.list` and reject ordinary
+Chat edits, replay and direct runtime control. A new worker starts for each
+attempt. The original task protocol below remains available for ordinary Chat.
+
+## Native events
+
 Native runtime addition: `runtime.events({task_id, after?, limit?})` returns
 `{events, next_cursor}` containing original provider event envelopes, oldest first.
 `after` is an opaque numeric cursor (initially 0); `limit` is clamped to 1–200.

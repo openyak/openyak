@@ -2,6 +2,7 @@
 /* global window, document, localStorage, console, process, setInterval, clearInterval */
 import { _electron } from 'playwright'
 import { createRequire } from 'node:module'
+import { launchLegacyFixture } from './legacy-gui-fixture.mjs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,7 +24,7 @@ let app
 let progress
 const result = { directory, clicks: 0, errors: [], checks: {} }
 try {
-  app = await _electron.launch({ executablePath: require('electron'), args: [resolve('app')], env })
+  app = await launchLegacyFixture(_electron, { executablePath: require('electron'), env })
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), directory)
   await app.evaluate(({ BrowserWindow, nativeTheme }) => { nativeTheme.themeSource = 'dark'; BrowserWindow.getAllWindows()[0].setContentSize(1440, 900) })
   const page = await app.firstWindow()

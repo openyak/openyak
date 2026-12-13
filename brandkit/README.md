@@ -1,73 +1,54 @@
-# OpenYak brandkit
+# OpenYak brand kit
 
-OpenYak 品牌素材与设计规范的统一入口。后续制作 Banner、官网、社交封面或演示材料时，先参考这里，不要重新发明 Logo 或套用无关的 AI 科技视觉。
+![OpenYak. One chat. A whole team.](banners/team-en.png)
 
-![OpenYak banner](banners/readme-dark.png)
+**One chat. A whole team.** OpenYak is a desktop app for managing a team of AI Bots. Give your project lead a goal, agree on a plan and review the team's work in the same conversation.
 
-## 素材索引
+Use the English assets by default. The Simplified Chinese set has its own UI captures, sample project, names and copy.
 
-| 素材 | 用途与状态 |
-| --- | --- |
-| [App Logo · 1024 PNG](logos/app-icon-1024.png) | 当前 YAK 标识的权威参考；保持字形、比例、描边和颜色顺序 |
-| [菜单栏 1x](logos/tray-template.png) / [2x](logos/tray-template@2x.png) | macOS 模板图；由系统适配深浅色，不用于彩色宣传图 |
-| [README 深色 Banner](banners/readme-dark.png) | 当前版本，2172 × 724，3:1；中英文 README 直接引用此文件 |
-| [Banner 来源与生成提示词](banners/PROVENANCE.md) | 内置 imagegen 的参考图说明与两轮完整提示词 |
-| [设计 tokens](tokens.json) | 可复用配色和比例；不是对现有 App CSS 的替代 |
-| [历史素材](legacy/) | 原 `OpenYak-Logo/` 中的 mascot、v1 GIF 和视频，原样保留，仅作历史参考 |
+| Asset | English | 简体中文 | Size |
+| --- | --- | --- | --- |
+| README banner | [PNG](banners/team-en.png) | [PNG](banners/team-zh-CN.png) | 2400 × 800 |
+| Launch poster | [PNG](posters/team-en.png) | [PNG](posters/team-zh-CN.png) | 1600 × 2000 |
+| Social preview | [PNG](social/team-en.png) | [PNG](social/team-zh-CN.png) | 1280 × 640 |
+| Team proposal | [PNG](../docs/images/en/team-plan.png) | [PNG](../docs/images/team-plan.png) | 2400 × 1840 |
+| Reporting lines | [PNG](../docs/images/en/team-tree.png) | [PNG](../docs/images/team-tree.png) | 2620 × 1320 |
+| Delivery | [PNG](../docs/images/en/team-lead.png) | [PNG](../docs/images/team-lead.png) | 2880 × 1848 |
+| Second version | [PNG](../docs/images/en/team-revision.png) | [PNG](../docs/images/team-revision.png) | 2360 × 2140 |
 
-原 `OpenYak-Logo/` 已归入 `brandkit/legacy/`，不再代表当前 v2 的产品界面或品牌方向。真实 v2 功能截图仍保留在 [`docs/images/`](../docs/images/README.md)，不要和品牌插画混淆。
+The poster pairs an original illustration with the real desktop app. The coffee shops are fictional. A local fixture supplies sample responses and HTML. The [capture script](../docs/images/README.md) exercises project creation, team approval, delegation, review, delivery and both previews.
 
-## 品牌核心
+## Visual identity
 
-- 名称：**OpenYak**，注意大小写。Logo 图形内部是 **YAK**，不是另一个产品名。
-- 口号：**One chat. Every agent.** 保留标点和大小写，不擅自添加能力保证。
-- 气质：直接、有活力、清晰，带一点贴纸式的个性。不是霓虹科幻或传统企业科技风。
-- 识别点：倾斜的粗字形、厚黑边、白色外轮廓；Y 奶油黄、A 白、K 蓝绿色。
+- Use **OpenYak** in text. Use the original [YAK mark](logos/app-icon-1024.png) as supplied, including the black edges and white sticker contour. Preserve its proportions. Keep clear space around the letters.
+- The [1×](logos/tray-template.png) and [2×](logos/tray-template@2x.png) monochrome menu bar images follow the system theme. Keep them synchronized with the [desktop assets](../app/src/main/assets/README.md).
+- On black, set the name in heavy forward-leaning type, with cream yellow for emphasis. The [paper planes](art/formation.png) echo the three colors of the mark. Leave the background flat and the headline clear. Keep the UI type upright.
+- Use the English line **One chat. A whole team.** or the Chinese line **和负责人对话，让团队交付。** Use the [layout source](render.mjs) for changes to typography, dimensions and version. For artwork provenance see the [generation notes](banners/PROVENANCE.md).
 
-## 配色
-
-以下黄、蓝值复用 App 现有 `--brand-yellow` / 浅色 `--accent` token；它们是后续设计的统一目标色，不代表生成图片的每个像素都精确相同。
-
-| 颜色 | HEX | 使用方式 |
+| Color | Value | Use |
 | --- | --- | --- |
-| 奶油黄 | `#FFEDA3` | Y、重点短句、小面积强调 |
-| 品牌蓝绿 | `#0177AA` | K、少量边角图形；不要替换成电光皇家蓝 |
-| 白 | `#FFFFFF` | A、外描边、主标题 |
-| 黑 | `#000000` | Banner 主背景、Logo 内描边 |
-| 炭灰 | `#212121` | 很弱的轮廓装饰；不得与主内容争抢注意力 |
+| Cream yellow | `#FFEDA3` | Y and highlighted text |
+| White | `#FFFFFF` | A, sticker border and headings |
+| Teal blue | `#0177AA` | K and blue plane |
+| Black | `#000000` | Background and outlines |
+| Charcoal | `#212121` | Subtle detail |
 
-## 字体与排版
+[Brand tokens](tokens.json) describe design targets. The app keeps its own [theme styles](../app/src/renderer/src/styles.css). Its light theme uses a white canvas, a `#F7F7F8` sidebar, `#F2F3F5` message surfaces and `#18181B` text. Keep the colorful accents out of long reading surfaces.
 
-- **Logo 只能使用素材，不能靠输入“YAK”再找近似字体重造。** 禁止拉伸、重排字母、改变描边或单独调色。
-- 当前 Banner 的 OpenYak 标题是生成图中的粗体斜体字形，没有可验证的字体名称或独立字体文件。不要把某个商业字体写成“官方字体”。
-- 新的可编辑排版使用粗体、略向前倾的无衬线方向；正文保持清晰的系统无衬线。需要品牌字标精确一致时，复用现有批准素材。
-- 保持两层信息：标识/名称为主，口号为次。不堆叠产品特性、按钮或运行时 Logo。
-- README Banner 使用 3:1 宽幅。Logo 在左、名称与口号在右，垂直重心平衡，主内容不裁切。
-- 主内容与画布边缘建议保留至少画布高度的 10%；围绕 Logo 留白至少相当于 A 字高度的 15%。缩到 900px 宽时仍应清晰可读。
+## Rebuild the kit
 
-## 图形风格
+Use the repository's Node toolchain, installed npm dependencies and Google Chrome on macOS. The renderer uses a new headless Chrome context, local images and system fonts. Font rendering can vary across machines.
 
-可以使用：黑色平面背景、少量斜切黄/蓝色块、与 Logo 角度相关的低对比度轮廓。装饰放在边角，中心内容区保持干净。
+```sh
+# Optional after UI changes, with a fresh macOS build
+npm run screenshots:mac
+npm run screenshots:mac -- --zh
 
-不要使用：网络连线与发光节点、随机科技图标、机器人/动物吉祥物、紫蓝霓虹渐变、金属或 3D 浮雕、镜头光晕，以及假装成产品截图的生成界面。
+# Export both sets of graphics
+npm run brand
 
-这套规则用于**品牌宣传素材**。不要把粗斜体 Logo 风格或白色粗描边套到聊天正文、权限卡片或整个产品 GUI。
+# Render and archive the press kit under app/release
+npm run press
+```
 
-### 产品浅色主题
-
-工作区采用白色主体（`#FFFFFF`）、中性浅灰侧栏（`#F7F7F8`），气泡和代码底色使用 `#F2F3F5`。输入框保持白底，以浅灰边框区分；弹出层使用柔和阴影，不使用硬偏移投影。正文使用 `#18181B`，次要文字使用 `#62626A`。
-
-品牌蓝 `#0177AA` 用于链接、焦点和交互强调；奶油黄仅作小面积品牌点缀，不用于工作区大面积铺底。聊天、文件预览和图表保持同一套中性色层次。具体运行时值以 `app/src/renderer/src/styles.css` 为准；深色主题独立维护。
-
-## 复用与维护
-
-1. 首先读本文件；确认要制作的是品牌素材还是产品截图。
-2. 品牌设计必须附带 `logos/app-icon-1024.png` 作为参考，保留 Logo 的视觉身份。
-3. 生成工具可能改变字形。当前 Banner 是品牌参考下的生成适配，不是像素级粘贴；需要精确商标图形时，使用原 Logo 在可编辑设计源中排版，不从 Banner 反向提取新 Logo。
-4. 新候选素材先使用新文件名，确认后再替换正式版本；记录参考、工具、提示词、实际尺寸，不把候选图称为已发布版本。
-5. App 运行时目前仍从 [`app/src/main/assets/`](../app/src/main/assets/README.md) 打包素材，避免跨目录资源构建风险。这里的 Logo 是相同原文件的品牌参考副本；更新原 Logo 时需显式同步两处并运行图标测试。
-6. 历史 GIF/视频不得作为“最新版”截图使用；演示数据要明确标注，不能包含私人聊天或账号信息。
-
-## 来源
-
-Logo 和菜单栏图沿用 v1 资产（来源提交 `8ecb61f80c351402182340be3790dd03fb016f2a`），没有重绘。Banner 使用内置 imagegen 重新设计，详见 [PROVENANCE.md](banners/PROVENANCE.md)。本目录不额外授予第三方字体或第三方商标使用权。
+The app icon and menu bar artwork come from v1 commit `8ecb61f80c351402182340be3790dd03fb016f2a`. The [previous banner](banners/readme-dark.png) and [legacy artwork](legacy/) are historical references. This kit does not grant additional rights to third-party fonts or marks.

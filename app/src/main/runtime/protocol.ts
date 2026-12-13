@@ -13,6 +13,7 @@ export function string(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 export interface OpenParams {
+  team?: { write: boolean; tools: boolean; proposals?: boolean; predictions?: boolean }
   taskId?: string
   browserMcpUrl?: string
   cwd: string
@@ -23,7 +24,7 @@ export interface RuntimeSink {
   part(key: string, part: Part): void
   event(type: string, data: unknown, sourceSessionId?: string): void
   request(
-    method: 'permission.request' | 'elicitation.request',
+    method: 'permission.request' | 'elicitation.request' | 'team.action',
     params: unknown,
     signal?: AbortSignal,
   ): Promise<unknown>

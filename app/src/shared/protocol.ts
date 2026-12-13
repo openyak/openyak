@@ -279,7 +279,13 @@ export interface PermissionOption {
   _meta?: Record<string, unknown>
 }
 
-export interface PermissionRequest {
+interface TeamRequestContext {
+  project_id?: string
+  bot_id?: string
+  goal_id?: string | null
+}
+
+export interface PermissionRequest extends TeamRequestContext {
   request_id: string
   task_id: string
   agent: AgentId
@@ -332,7 +338,7 @@ export interface ElicitationEnumOption {
   [key: string]: unknown
 }
 
-interface ElicitationRequestBase {
+interface ElicitationRequestBase extends TeamRequestContext {
   request_id: string
   task_id: string
   agent: AgentId
@@ -372,7 +378,32 @@ export interface CoreExit {
   signal: string | null
 }
 
+export interface TeamAccess {
+  project_id: string
+  bot_id: string
+  allow_goals: boolean
+}
+
+/** Only a path is exposed to the UI. The session key stays in a private file. */
+export interface TeamHostState {
+  background: boolean
+  notifications: boolean
+  access: (TeamAccess & { file: string }) | null
+  custom_cli: boolean
+}
+
+export type TeamHostPatch = Partial<Pick<TeamHostState, 'background' | 'notifications'> & {
+  access: TeamAccess | null
+}>
+
 export interface OpenYakApi {
+  language: 'en' | 'zh-CN'
+  saveLanguage: (choice: 'en' | 'zh-CN') => Promise<void>
+  teamHost(): Promise<TeamHostState>
+  setTeamHost(patch: TeamHostPatch): Promise<TeamHostState>
+  showGoalWorkspace(projectId: string, goalId: string): Promise<void>
+  previewGoalFile(projectId: string, goalId: string, relativePath: string): Promise<void>
+  exportGoalFile(projectId: string, goalId: string, relativePath: string): Promise<boolean>
   browserList(): Promise<import('./browser').BrowserState[]>
   browserCreate(taskId: string): Promise<import('./browser').BrowserState>
   browserCommand(taskId: string, command: import('./browser').BrowserCommand): Promise<import('./browser').BrowserState>

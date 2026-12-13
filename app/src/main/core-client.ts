@@ -43,9 +43,9 @@ export class CoreClient extends EventEmitter {
   private pending = new Map<JsonRpcId, Pending>()
   private exited = false
 
-  constructor(binary: string, args: string[]) {
+  constructor(binary: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
     super()
-    this.child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    this.child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], env })
 
     this.child.stderr?.on('data', (chunk: Buffer) => {
       process.stderr.write(`[core] ${chunk.toString()}`)
@@ -98,7 +98,7 @@ export class CoreClient extends EventEmitter {
     try {
       msg = JSON.parse(line) as JsonRpcMessage
     } catch {
-      process.stderr.write(`[core] non-JSON stdout line: ${line}\n`)
+      process.stderr.write('[core] skipped malformed message\n')
       return
     }
     if (typeof msg !== 'object' || msg === null) return

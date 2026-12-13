@@ -26,7 +26,8 @@ import type { ProjectFileReference, ResolvedProjectFile } from '../../shared/pro
 import { inlineFileReference, markdownFileReference } from './fileReferencePresentation'
 
 interface ProjectFileReferenceContextValue {
-  taskId: string
+  taskId: string | null
+  resolveFile?: (path: string) => string | undefined
   onOpen: (reference: ProjectFileReference) => void
 }
 
@@ -34,16 +35,15 @@ const ProjectFileReferenceContext = createContext<ProjectFileReferenceContextVal
 
 export function ProjectFileReferenceProvider({
   taskId,
+  resolveFile,
   onOpen,
   children,
-}: {
-  taskId: string | null
-  onOpen: (reference: ProjectFileReference) => void
+}: ProjectFileReferenceContextValue & {
   children: ReactNode
 }) {
   const value = useMemo(
-    () => (taskId ? { taskId, onOpen } : null),
-    [onOpen, taskId],
+    () => (taskId || resolveFile ? { taskId, resolveFile, onOpen } : null),
+    [onOpen, taskId, resolveFile],
   )
   return (
     <ProjectFileReferenceContext.Provider value={value}>
@@ -67,15 +67,19 @@ function MarkdownFileLink({
       </a>
     )
   }
+  // A team report resolves links only against its own delivery manifest.
+  const file = context?.resolveFile?.(reference.path)
+  if (context?.resolveFile && !file) return <span>{children}</span>
   return (
     <a
       {...props}
       href={href}
+      title={file ? `预览 ${file}` : props.title}
       className={`${props.className ?? ''} md-file-link`.trim()}
       aria-disabled={!context}
       onClick={(event) => {
         event.preventDefault()
-        if (context) context.onOpen(reference)
+        if (context) context.onOpen(file ? { path: file } : reference)
       }}
     >
       {children}
@@ -119,6 +123,19 @@ function MarkdownInlineCode({ children, className, ...props }: React.ComponentPr
       })
     return () => { current = false }
   }, [candidateColumn, candidateLine, candidatePath, lookupKey, taskId])
+
+  if (context?.resolveFile && typeof children === 'string' && !children.includes('\n')) {
+    const path = markdownFileReference(children)?.path
+    const file = path && context.resolveFile(path)
+    if (file) {
+      return (
+        <button type="button" className="md-inline-file" title={`预览 ${file}`}
+          onClick={() => context.onOpen({ path: file })}>
+          {children}
+        </button>
+      )
+    }
+  }
 
   if (resolved && context && candidate) {
     const location = `${resolved.relativePath}${resolved.line ? `:${resolved.line}` : ''}${resolved.column ? `:${resolved.column}` : ''}`

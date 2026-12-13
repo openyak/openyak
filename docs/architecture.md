@@ -1,18 +1,54 @@
 # OpenYak v2 architecture
 
-> Native runtime update: Codex App Server and Claude Agent SDK are now the default
-> conversation transports; ACP remains an explicit compatibility path. See
+> The desktop starts with Codex App Server. The packaged macOS alpha ships
+> only Codex. Development builds can opt into the Claude Agent SDK or a
+> custom team CLI. ACP remains an explicit compatibility path. See
 > [Native Agent runtime](native-agent-runtime.md) for the current topology, ownership,
 > migration rules and verified limitations. ACP-specific sections below describe
 > the retained compatibility implementation.
 
-OpenYak v2 is a desktop workbench with one job: **Project → Task → Chat**, where the
-Chat is served by whichever agent you pick, and you can switch agents mid-task
-without losing the thread.
+## Project teams
 
-It does not implement an agent loop, tools, or model calls. It drives the agents
-you already have installed (Claude Code, Codex, more later) through the
-[Agent Client Protocol (ACP)](https://agentclientprotocol.com).
+The desktop opens the last valid project and its default Bot. Empty profiles open
+project setup. With Codex available, a new project starts with a lead and a
+secretary unless the owner chose manual setup. The renderer never
+creates an empty Task on startup or imports historical transcripts into Bot memory.
+Application settings open over the workspace to preserve the current draft.
+
+A project owns its Bots, reporting
+relationships, Goals, decisions and schedules. The React renderer reads versioned
+snapshots and refreshes on `team.changed`. Rust Core persists each transition and
+its queue in one SQLite transaction. A goal uses a dedicated working copy. Only
+one worker may write to it at a time. An interrupted execution needs confirmation
+before retry. See [Core implementation](../core/src/team/mod.rs) and the
+[team usage guide](team-usage.zh-CN.md).
+
+Each Bot uses a native runtime with a fresh internal Task per attempt. The worker
+provides one structured collaboration tool when authorized. Core verifies the
+calling attempt, role, reporting relationships and work version before staging an
+action, and verifies again at completion. A failed or cancelled turn cannot publish
+its staged action. Provider engines still own their model loops.
+
+A local dialog can propose an assignment with an independent reviewer and a
+specific source version. Core resolves the version before the owner confirms.
+The team can delegate read-only checks while a permitted writer handles the
+artifact. Reviewers are excluded from production work for the same goal. A
+root submission records a digest over relative paths and file contents. A
+different digest at approval triggers the same bounded rework as a rejection.
+
+Managed projects keep a verified delivery under
+`team-deliveries/<project>/<goal>/<digest>`. A separate working copy is
+prepared for each follow-up. A linked directory continues to use its original
+source by default. These file operations run outside the SQLite lock. The
+successful completion transaction links the archive to the goal. Unreferenced
+archives cannot automatically become the starting point of another goal.
+The main process verifies file hashes before export or isolated local preview.
+
+## Historical transcripts and ACP compatibility
+
+The original **Project → Task → Chat** renderer lives in an isolated test fixture.
+The desktop ships only the Bot workspace. Older transcripts remain in SQLite.
+The following diagrams describe the retained ACP path.
 
 ## Processes
 
@@ -138,5 +174,5 @@ or code fences. See
 
 No independently implemented agent loop, provider API-key store, provider tool clones,
 private Desktop API reverse engineering, office document pipeline, remote access,
-permission engine, or automatic routing between agents. Unsupported upstream capabilities
+or silent switching of a Bot’s configured provider. Unsupported upstream capabilities
 remain unavailable until there is a public SDK, ACP, or MCP integration point.

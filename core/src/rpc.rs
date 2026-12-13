@@ -187,6 +187,18 @@ pub async fn dispatch(ctx: Arc<Ctx>, id: Value, method: String, params: Value) {
 
 async fn handle(ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, RpcError> {
     let store = &ctx.store;
+    if crate::team::handles(method) {
+        return Ok(crate::team::rpc(ctx, method, params)?);
+    }
+    if method != "task.context"
+        && params["task_id"]
+            .as_str()
+            .is_some_and(crate::team::is_internal)
+    {
+        return Err(RpcError::invalid_params(
+            "Team execution is managed by its goal",
+        ));
+    }
     let v = match method {
         "agent.list" => json!(ctx.agents.list()),
         "project.list" => json!(store.list_projects()?),
@@ -220,12 +232,12 @@ async fn handle(ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, Rp
         }
         "project.delete" => {
             let p: ProjectId = parse(params)?;
-            // Sessions serving any Chat in this Project go with it.
-            for task in store.list_tasks(Some(&p.project_id))? {
-                ctx.agents.drop_task(&task.id);
-            }
+            let tasks = store.list_tasks(Some(&p.project_id))?;
             if !store.delete_project(&p.project_id)? {
                 return Err(RpcError::invalid_params("unknown project_id"));
+            }
+            for task in tasks {
+                ctx.agents.drop_task(&task.id);
             }
             json!({})
         }
@@ -351,7 +363,7 @@ async fn handle(ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, Rp
 
 /// The Task and its working directory for a `(task, agent)` request.
 fn locate(ctx: &Arc<Ctx>, task_id: &str, agent: &str) -> Result<(Task, String), RpcError> {
-    if !agents::is_known(agent) {
+    if !ctx.agents.allows_chat(agent) {
         return Err(RpcError::invalid_params(format!("unknown agent: {agent}")));
     }
     task_context(ctx, task_id)
@@ -363,6 +375,9 @@ fn task_context(ctx: &Arc<Ctx>, task_id: &str) -> Result<(Task, String), RpcErro
         .store
         .get_task(task_id)?
         .ok_or_else(|| RpcError::invalid_params("unknown task_id"))?;
+    if crate::team::is_internal(task_id) {
+        return Ok((task, crate::team::task_cwd(&ctx.store, task_id)?));
+    }
     let cwd = match task.project_id.as_deref() {
         Some(project_id) => {
             ctx.store
@@ -379,6 +394,38 @@ fn task_context(ctx: &Arc<Ctx>, task_id: &str) -> Result<(Task, String), RpcErro
 mod file_context_tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn desktop_allows_only_selected_providers_even_for_explicit_requests() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let runtimes = serde_json::from_value(json!({"codex":{"command":"fixture"}})).unwrap();
+        let ctx = Arc::new(Ctx {
+            store: crate::store::Store::in_memory().unwrap(),
+            out: Outbound(tx),
+            agents: crate::agents::AgentPool::default()
+                .with_runtimes(runtimes)
+                .configured_only(),
+            projectless_dir: "/workspace".into(),
+            permissions: Mutex::default(),
+            elicitations: Mutex::default(),
+        });
+        let task = ctx.store.create_task(None, "old chat").unwrap();
+        let agents = json!(ctx.agents.list());
+        assert_eq!(agents.as_array().unwrap().len(), 1);
+        assert_eq!(agents[0]["id"], "codex");
+        assert_eq!(ctx.agents.team_engines(), ["codex"]);
+        assert!(locate(&ctx, &task.id, "codex").is_ok());
+        for method in ["agent.connect", "chat.send"] {
+            assert!(handle(
+                &ctx,
+                method,
+                json!({"agent":"claude","task_id":task.id,"text":"test"})
+            )
+            .await
+            .is_err());
+        }
+        assert!(ctx.store.list_messages(&task.id).unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn preview_context_matches_execution_and_legacy_history_is_enriched_without_rewriting() {

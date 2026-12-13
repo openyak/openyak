@@ -1,0 +1,355 @@
+/* Dialogs and forms share the same keyboard, hover and disabled states. */
+.tm-shell {
+  --tm-input: light-dark(#fff, #242424);
+  --tm-input-line: light-dark(#dcdcdc, #4b4b4b);
+  --tm-focus: light-dark(#646464, #b6b6b6);
+  --tm-halo: color-mix(in srgb, var(--text) 8%, transparent);
+  --tm-control-height: 36px;
+  --tm-switch-off: light-dark(#c6c6c6, #646464);
+}
+.tm-shell :is(button, summary, input, select, textarea):focus-visible,
+.tm-scope:has(select:focus-visible) {
+  outline: 2px solid var(--tm-focus);
+  outline-offset: 2px;
+}
+.tm-shell :is(button,summary,input,select,textarea) { scroll-margin-block: 10px; }
+.tm-shell .tm-prompt-field > textarea:focus-visible { outline: none; }
+.tm-shell .tm-compose:focus-within { border-color: light-dark(#aaa, #737373); }
+.tm-shell :is(.tm-action, .tm-link, .icon-btn):active:not(:disabled) { opacity: .76; }
+.tm-shell :is(.tm-archive, .danger):hover:not(:disabled) {
+  color: var(--tm-red);
+  background: color-mix(in srgb, var(--tm-red) 8%, transparent);
+}
+
+/* The header and actions never scroll away, even at the minimum window height. */
+.tm-modal {
+  --tm-input: light-dark(#fff, #222);
+  --gutter: 24px;
+  width: min(556px, 92vw);
+  max-height: calc(100dvh - 56px);
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 20px 68px light-dark(#0002, #0006), 0 3px 14px #0000000d;
+}
+.tm-modal[open], .tm-modal-stack { display: flex; flex-direction: column; min-height: 0; }
+.tm-modal::backdrop { background: light-dark(rgb(15 15 15 / 27%), rgb(0 0 0 / 48%)); }
+.tm-modal-head {
+  flex: none;
+  padding: 18px calc(var(--gutter) - 5px) 12px var(--gutter);
+}
+.tm-modal .tm-modal-head h2:not(.md *) { font-size: 18px; letter-spacing: -.015em; }
+.tm-modal-head .icon-btn { width: 30px; height: 30px; border-radius: 50%; color: var(--text-secondary); }
+.tm-modal-head .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.tm-modal-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px var(--gutter) 20px;
+}
+.tm-modal-footer {
+  flex: none;
+  border-top: 1px solid var(--border);
+  gap: 8px;
+  padding: 15px var(--gutter) 17px;
+}
+.tm-modal-footer .tm-action {
+  min-width: 66px;
+  min-height: 34px;
+  padding: 6px 15px;
+  font-weight: 530;
+}
+.tm-modal-footer .tm-action:not(.primary) { background: transparent; }
+.tm-modal-footer .push { margin-inline-start: -6px; }
+.tm-modal .tm-notice { padding: 10px var(--gutter); font-size: 13px; }
+.tm-modal .tm-action.danger { border-color: color-mix(in srgb, var(--tm-red) 35%, transparent); }
+.tm-shell .tm-save-info:not(.md *) {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.tm-save-info > svg { margin-top: 2px; }
+.tm-bot-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
+.tm-form, .tm-bot-fields:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.tm-form label {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.tm-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 14px;
+}
+.tm-engine-note { grid-column: 1 / -1; margin-top: -6px; text-wrap: pretty; }
+.tm-form :is(input:not([type="checkbox"]),textarea,select) {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 11px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  background: var(--tm-input);
+  color: var(--text);
+  border: 1px solid var(--tm-input-line);
+  border-radius: 9px;
+  caret-color: var(--text);
+  user-select: text;
+}
+.tm-form :is(input:not([type=checkbox]),select) { height: var(--tm-control-height); }
+.tm-form :is(input,textarea)::placeholder, .tm-compose textarea::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+.tm-form :is(input:not([type=checkbox]),textarea,select):hover:not(:disabled) { border-color: light-dark(#bcbcbc, #686868); }
+.tm-form :is(input:not([type=checkbox]),textarea,select):is(:focus,:open):enabled {
+  border-color: var(--tm-focus);
+  box-shadow: 0 0 0 3px var(--tm-halo);
+  outline: none;
+}
+.tm-form textarea {
+  resize: none;
+  field-sizing: content;
+  min-height: 60px;
+  max-height: min(240px, 32vh);
+  line-height: 1.55;
+}
+.tm-form textarea[rows="1"] { min-height: 38px; }
+.tm-form textarea[rows="4"] { min-height: 96px; }
+.tm-form textarea[name="brief"] { min-height: 78px; }
+.tm-modal textarea { max-height: 138px; }
+
+/* Let Chromium retain the native select semantics, typeahead and keyboard handling.
+   Render the picker in the top layer so it can escape a scrolling dialog. */
+.tm-shell select, .tm-shell select::picker(select) { appearance: base-select; }
+.tm-shell select {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tm-shell .tm-form select {
+  position: relative;
+  padding-inline-end: 32px;
+}
+.tm-shell select > button { display: block; width: 100%; text-align: start; }
+.tm-shell select selectedcontent { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-shell select::picker-icon {
+  content: "";
+  position: absolute;
+  inset-inline-end: 14px;
+  top: calc(50% - 3.5px);
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: solid var(--text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.tm-shell select:open::picker-icon { transform: translateY(2px) rotate(225deg); }
+.tm-shell :is(.tm-project-select, .tm-scope) select::picker-icon { display: none; }
+.tm-shell select::picker(select) {
+  box-sizing: border-box;
+  inline-size: max(164px, anchor-size(width));
+  max-inline-size: calc(100vw - 24px);
+  max-block-size: min(310px, 44vh);
+  margin-block: 5px;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: light-dark(#fff, #333);
+  color: var(--text);
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 1px 5px #0002, 0 8px 28px light-dark(#0002, #0006);
+  font: 400 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}
+/* The compact project and goal buttons can be much narrower than their titles. */
+.tm-project-select select::picker(select) { min-inline-size: 224px; }
+.tm-shell .tm-scope select::picker(select) {
+  inline-size: min(300px, 70vw);
+  justify-self: end;
+}
+.tm-shell select option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text);
+  background: transparent;
+  border-radius: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tm-shell select option::checkmark { display: none; }
+.tm-shell select option::after {
+  content: "";
+  display: block;
+  flex: none;
+  margin-left: auto;
+  width: 5px;
+  height: 10px;
+  border: solid transparent;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(-2px, -1px) rotate(45deg);
+}
+.tm-shell select option:checked::after { border-color: currentColor; }
+.tm-shell select option:checked:enabled { background: var(--bg-hover); }
+.tm-shell select option:disabled { color: var(--text-tertiary); cursor: default; }
+.tm-shell select option:is(:hover,:focus-visible):enabled {
+  outline: none;
+  background: var(--bg-selected);
+}
+.tm-form .tm-check {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  cursor: pointer;
+  min-height: 26px;
+  font-weight: 400;
+}
+.tm-form input[type=checkbox] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid light-dark(#aaa, #777);
+  background: var(--tm-input);
+  cursor: pointer;
+}
+.tm-form input[type=checkbox]:checked { background: var(--text); border-color: var(--text); }
+.tm-form input[type=checkbox]::after {
+  content: "";
+  display: block;
+  width: 4px;
+  height: 8px;
+  transform: translateY(-1px) rotate(45deg);
+  border: solid transparent;
+  border-width: 0 1.5px 1.5px 0;
+}
+.tm-form input[type=checkbox]:checked::after { border-color: var(--bg); }
+.tm-form label:hover input[type=checkbox]:enabled { border-color: var(--text); }
+.tm-form label:has([role=switch]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  min-height: 28px;
+}
+.tm-form .tm-permission small { display: block; margin-top: 3px; }
+.tm-form input[type=checkbox][role=switch] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tm-switch-off);
+}
+.tm-form input[type=checkbox][role=switch]:checked { background: var(--text); }
+.tm-form input[type=checkbox][role=switch]::after {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: none;
+  background: white;
+  transform: none;
+  box-shadow: 0 1px 3px #0002;
+}
+.tm-form input[type=checkbox][role=switch]:checked::after { transform: translateX(14px); background: var(--bg); }
+.tm-form label:hover input[role=switch]:enabled { filter: brightness(.92); }
+.tm-modal .settings-switch { background: var(--tm-switch-off); }
+.tm-modal .settings-switch.is-on { background: var(--text); }
+.tm-modal .settings-switch-knob { top: 3px; left: 3px; width: 14px; height: 14px; }
+.tm-modal .settings-switch.is-on .settings-switch-knob { background: var(--bg); }
+.tm-details { border-block-start: 1px solid var(--border); padding-top: 12px; }
+.tm-details > * + *, .tm-details > p:not(.md *) { margin-top: 12px; }
+.tm-details summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 500;
+  list-style: none;
+  border-radius: 5px;
+}
+.tm-details summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  margin-right: 5px;
+  border: solid var(--text-secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.tm-details[open] > summary::after { transform: translateY(1px) rotate(225deg); }
+.tm-details > summary:hover::after { border-color: var(--text); }
+.tm-advanced { padding-block: 11px 0; }
+.tm-advanced summary { gap: 12px; }
+.tm-advanced[open] > summary small { visibility: hidden; }
+.tm-delegates:not(:empty) { display: grid; gap: 6px 14px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.tm-delegates:empty { display: none; }
+@container main-workspace (max-width: 580px) {
+  .tm-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 660px) {
+  .tm-modal { max-height: calc(100dvh - 32px); --tm-control-height: 34px; }
+  .tm-modal-body { padding-block: 4px 10px; }
+  .tm-bot-fields:not([hidden]) { gap: 10px; }
+  .tm-bot-fields label { gap: 4px; }
+  .tm-bot-fields .tm-permission small { display: inline; margin-left: 10px; }
+  .tm-bot-fields textarea, .tm-bot-fields textarea[name="brief"] { min-height: 56px; padding-block: 5px; }
+  .tm-bot-fields .tm-grid { row-gap: 10px; }
+  .tm-advanced { padding-top: 7px; }
+  .tm-modal-head { padding-block: 12px 8px; }
+  .tm-modal-footer { padding-block: 12px; }
+}
+@media (max-width: 520px) {
+  .tm-modal { --gutter: 16px; }
+  .tm-grid, .tm-delegates:not(:empty) { grid-template-columns: minmax(0, 1fr); }
+  .tm-advanced summary small { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tm-form :is(input, textarea, select) { transition: border-color .14s, box-shadow .14s, background-color .14s; }
+  .tm-form input[role=switch]::after { transition: transform .15s ease-out; }
+  .tm-details > summary::after, .tm-shell select::picker-icon { transition: transform .15s ease-out; }
+}
+@media (forced-colors: active) {
+  .tm-form input[type=checkbox] { appearance: auto; }
+  .tm-form input[type=checkbox]::after { display: none; }
+  .tm-form :is(input,textarea,select):focus-visible { outline: 2px solid Highlight; }
+}

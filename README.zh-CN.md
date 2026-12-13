@@ -1,104 +1,88 @@
-<p align="center"><img src="brandkit/banners/readme-dark.png" alt="OpenYak — One chat. Every agent." /></p>
+<p align="center"><img src="brandkit/banners/team-zh-CN.png" width="100%" alt="OpenYak · 和负责人对话，让团队交付。" /></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="#本地运行">本地运行</a> · <a href="docs/native-agent-runtime.md">运行时架构</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
-<p align="center"><img src="https://img.shields.io/badge/status-v2%20alpha-orange?style=flat-square" alt="v2 alpha" /> <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="Apache-2.0" /></a></p>
+<p align="center">
+  <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
+</p>
 
-**你的 Agent，你的对话，一个桌面工作区。**
+**OpenYak 是一款在桌面上管理 Bot 团队的应用。** 给项目起个名字，就能和负责人对话。她可以按需组队、分派工作、安排独立验收，再把成果交回给你。秘书会提醒你哪些事需要拍板。
 
-OpenYak 是 Codex 和 Claude Code 的本地桌面 GUI。保留对话、查看文件、在共享浏览器里与 Agent 协作，不必把终端当作整个工作区。
+<p align="center"><img src="docs/images/team-lead.png" width="100%" alt="林岚交付牛奶补货计算器，独立验收通过。右侧显示两项工作已完成，底部可以继续迭代。" /></p>
 
-> **`main` 是 v2，目前仍处于 alpha 阶段。** 原版 v1 保留在 [`legacy/v1`](https://github.com/openyak/openyak/tree/legacy/v1) 分支和 [v1.5.0 release](https://github.com/openyak/openyak/releases/tag/v1.5.0)。OpenYak 对接公开的运行时接口，不承诺复刻 Codex Desktop 或 Claude Desktop 的全部私有能力。
+<p align="center"><sub>v2.0.0-alpha.1 · macOS Apple Silicon · Codex CLI · 默认英文，支持简体中文 · <a href="LICENSE">Apache-2.0</a></sub></p>
 
-## 不只看回答，也看工作成果
+## 一家咖啡店，三条消息，两版交付
 
-![深色模式下的对话和 Markdown 报告预览](docs/images/workbench-dark.png)
+新用户默认使用英文界面，项目负责人是 Maya，秘书是 Alex。要体验下方的中文版，在 **OpenYak settings → Language** 选择 **简体中文**，按 **⌘Q** 退出并重新打开应用。语言切换会保留已有成员的姓名和历史消息。
 
-*真实 OpenYak v2 深色界面。Orbit 是隔离环境中的虚构演示项目，报告由真实 Codex 在截图过程中生成。*
+点 **创建项目**，填入「巷口咖啡 · 晨间补货」。下面三条消息都发给林岚，途中只需在对话里审核方案、确认交办。
 
-- **对话属于你。** 项目、任务和记录保存在本地。任务内切换 Agent 时传递对话上下文，不是提供商私有的内部状态。
-- **默认使用原生运行时。** 对接 Codex App Server 和 Claude Agent SDK，ACP 作为显式兼容选项保留。
-- **文件真正可打开。** Markdown、HTML、PDF、DOCX 和语法高亮代码使用持久多标签预览。
-- **进度和决策可见。** 流式活动、运行时报告的子 Agent、限定范围的授权请求和结构化提问。
-- **共享同一个浏览器。** 查看 Agent 操作，接管页面，再交还控制权。
-- **桌面体验。** 深浅色主题、可调整的工作区面板、macOS Dock 图标和菜单栏快捷入口。
+**第一条，说明早班遇到的问题。**
 
-## 文件也是对话的一部分
+> 早班同事总要心算牛奶订货量。帮我找人做个离线工具，你来负责交付。
 
-![对话旁渲染的 HTML 仪表盘与保留的 Markdown 标签](docs/images/artifacts-dark.png)
+林岚提议请周航核对补货算法、许宁独立验收。你可以先让她改方案，或点 **确认调整**，把分工和项目档案一起保存。点 **团队** 就能看到每个人向谁汇报。
 
-直接点击回答中的文件引用：Markdown 以文档呈现，HTML 在沙箱中预览，PDF 和 DOCX 可阅读，代码具有语法高亮和行号。打开其他文件不会覆盖已有标签。
+![汇报树中，秘书和项目负责人向你汇报，开发与独立验收向负责人汇报](docs/images/team-tree.png)
 
-运行时边界统一处理支持的结构化 Artifact 和文件输出，前端不必猜工具名，也不会把任意代码块当作 Artifact。普通文件引用通过独立的文件打开流程解析。
+<details>
+<summary>查看首次组队和档案确认界面</summary>
 
-*图中仪表盘是手工编写的演示文件，由真实 App 渲染；不是生成的产品截图，也不代表 Agent 生成了该仪表盘。*
+![首次对话中的团队调整提案，包含两位新成员的职责和同步更新的项目档案](docs/images/team-plan.png)
 
-## 换 Agent，不换工作区
+</details>
 
-![深色界面的 Agent 与模型选择器](docs/images/providers-dark.png)
+**第二条，给出可以核验的例子。**
 
-沿用提供商已有登录，选择运行时实际暴露的模型和会话选项，不把私有 Desktop system prompt 复制到 OpenYak。
+> 明天用 18 瓶，现有 7 瓶，留 4 瓶备用。每箱 6 瓶，该买几箱？做个网页算算。
 
-| 提供商 | 默认接入 | 可选兼容路径 |
-| --- | --- | --- |
-| Codex | 原生 App Server，stdio 通信 | Codex ACP adapter |
-| Claude Code | Claude Agent SDK 驱动 CLI | Claude ACP adapter |
+核对负责人和复核人，点 **确认交办**。还缺 15 瓶，整箱订货需要 **3 箱**。林岚在对话里交付离线网页。点 **预览** 改改库存，或点 **导出** 把文件交给早班同事。
 
-模型可用性、额度和功能取决于你的账号与运行时版本，OpenYak 不提供模型使用权限。
+**第三条，沿用上一版。**
 
-## 一起操作浏览器
+> 新店也想用。只把店名换成「晴川咖啡」，其他都不动，原版也留着。
 
-![共享浏览器中的 Orbit 仪表盘，用户已接管](docs/images/browser-dark.png)
+重开应用会回到上次的项目和默认联系人。只填名称创建的项目，下一次交办默认从最近一次可用的文件交付继续。两版各自保留，也可以在旧版上点 **从此版继续**。关联本机目录的项目默认从原目录开始。
 
-通过 Playwright MCP 和独立 Chrome 会话，Agent 与用户操作同一个页面。接管时阻止新的 Agent 浏览器操作，并等待正在执行的操作结束；恢复时交还浏览器权限，不额外发送聊天消息。
+<details>
+<summary>查看同一段对话里保留的两个版本</summary>
 
-面板使用无损 HiDPI 帧，是共享远程视图，不是原生嵌入式浏览器，也不承诺 60 fps。图中流程使用 Codex 在真实 GUI 内验证。外部 Computer Use 工具和原生桌面控制是其他能力，这张截图不代表它们均已验证。
+![原店和新店各有一张已验收的交付卡，可以分别预览、导出或继续迭代](docs/images/team-revision.png)
 
-详见[共享浏览器架构与边界](docs/shared-browser.md)。
+</details>
+
+以上是虚构案例的实机截图。演示脚本提供 Bot 回复和示例网页，应用实际执行分工、复核流程和版本保存。截图脚本会打开两版网页，检查库存足够、差一瓶和空输入等情况。[查看复现方法](docs/images/README.md)
+
+## 日常只看需要你决定的事
+
+- **问进度**。直接问林岚「还有什么没测过？」或打开 **待我决定** 处理需要你取舍的问题。提问本身不会改派工作。
+- **定期汇报**。告诉程悦「让林岚每周一早上九点给我汇报」。确认安排后，周报会出现在林岚的对话里。定期汇报使用模型额度，初次问候和本地状态提醒不调用模型。
+- **保留边界**。团队在独立副本里工作，不会自动覆盖源目录。已确认的项目档案由全员共享，请勿写入密钥或私人信息。对话保存在本机，模型请求仍会联网。
+
+更多操作见[团队使用与恢复](docs/team-usage.zh-CN.md)、[权限和运行时](docs/team-runtimes.zh-CN.md)及[本机集成](docs/local-team-host.zh-CN.md)。
 
 ## 本地运行
 
-准备 **Node 26**、**Rust 1.90**（可用 `mise install` 安装固定工具链），并登录 [Codex](https://github.com/openai/codex) 和/或 [Claude Code](https://code.claude.com/docs/en/overview)。共享浏览器需要 Google Chrome。
+[下载 Apple Silicon 版 DMG](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg)，打开后将 OpenYak 拖入「应用程序」。[发布页](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1)提供 ZIP 和 SHA-256 校验值。这是本地临时签名的预发布版，未经 Apple 公证。macOS 可能阻止打开下载的应用，也可[从源码构建](docs/packaging.md)。
+
+安装包内置 Codex CLI，沿用本机登录，项目数据与开发版分开。
+
+从源码运行需要 Node 26、Rust 1.90 或更高版本和 [Codex](https://github.com/openai/codex) 登录。可用 `mise install` 安装仓库指定的工具链。
 
 ```bash
 git clone https://github.com/openyak/openyak.git
 cd openyak
-npm install
+npm ci
+# 已登录 Codex 可跳过下一行
+./node_modules/.bin/codex login
 npm run dev
 ```
 
-命令会构建 Rust core 并启动支持热更新的 Electron App。应用固定 Agent 依赖版本，登录由你管理。可通过 `OPENYAK_CODEX_BIN` 和 `OPENYAK_CLAUDE_BIN` 指定兼容的本地 CLI，详见[运行时文档](docs/native-agent-runtime.md)。
+`npm run dev` 会构建 Rust Core 并启动 Electron。需要隔离测试时，用 `OPENYAK_DATA_DIR="$(mktemp -d)" npm run dev` 启动。这个选项只隔离 OpenYak 数据，Codex 仍使用本机配置。
 
-隔离测试时，将 `OPENYAK_DATA_DIR` 指向新的空目录。使用 `OPENYAK_AGENT_TRANSPORT=acp` 可切换到 ACP；共享浏览器等原生宿主集成不会自动注入此路径。
+## 开发与贡献
 
-## 技术结构
+[桌面端](app/) 使用 Electron 和 React，[核心服务](core/) 使用 Rust 和 SQLite。运行 `npm run check` 检查测试、类型和代码规范。欢迎带上复现步骤和期望结果[参与贡献](CONTRIBUTING.md)。
 
-```text
-app/   Electron + React — 对话、文件工作区、原生 worker、宿主集成
-core/  Rust + SQLite   — 项目、任务、对话记录、统一运行时事件
-docs/                 — 架构、协议和集成边界
-```
+[架构](docs/architecture.md) · [通信协议](docs/core-protocol.md) · [原生运行时](docs/native-agent-runtime.md) · [品牌、截图与海报](brandkit/README.md)
 
-对话数据本地存储不等于离线推理：提供商请求和浏览器访问仍可能使用网络。
-
-参阅[原生运行时设计](docs/native-agent-runtime.md)、[App/Core 协议](docs/core-protocol.md)、[截图来源与复现说明](docs/images/README.md)。
-
-Logo、Banner 和视觉设计规范统一收录在 [OpenYak brandkit](brandkit/README.md)。
-
-### Alpha 阶段的边界
-
-安装包、更多 Agent 支持以及 Linux/Windows GUI 验证仍在推进。子 Agent 活动展示不等于完整工作流编排 UI。Claude 已接入，但本页浏览器截图验证的是 Codex，不是 Claude 浏览器验收。私有 Desktop 工具和完整 Computer Use 能力对齐不作保证。
-
-## 参与贡献
-
-用它完成真实任务、切换 Agent、检查成果，反馈遇到的问题。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-```bash
-npm run check
-npm run build
-```
-
-[v2 CI 工作流](docs/ci.md) 检查运行时协议、生产构建及真实桌面/浏览器回归，不调用付费模型。纯文档改动跳过重量级检查。
-
-## 许可证
-
-[Apache-2.0](LICENSE)。
+v1 仍可在 [legacy/v1](https://github.com/openyak/openyak/tree/legacy/v1) 分支和 [v1.5.0 源码](https://github.com/openyak/openyak/tree/v1.5.0) 获取。

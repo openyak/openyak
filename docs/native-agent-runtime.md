@@ -1,6 +1,15 @@
 # Native Agent runtime
 
-Implemented on `codex/native-agent-runtime`, based on OpenYak v2 `main`.
+The [packaged macOS alpha](packaging.md) ships Codex CLI only. The optional
+Claude and custom CLI integrations below apply to source builds.
+
+## Project team execution
+
+The team path uses fresh native workers, scoped working copies, and a per-attempt
+`team_action` tool. Ordinary consultation omits the tool and supplies a limited
+Bot history. Team workers have no shared browser grant. Custom CLI adapters must
+implement the [team execution contract](team-runtimes.zh-CN.md). The remaining
+sections also describe the underlying transcript protocol and legacy test fixture.
 
 ## Decision
 
@@ -21,7 +30,7 @@ require reimplementing the SDK control protocol.
 
 Public references: [Codex App Server](https://learn.chatgpt.com/docs/app-server),
 [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview).
-The implementation uses installed public definitions for Codex `0.153.2` and
+The implementation uses installed public definitions for Codex `0.177.4` and
 Claude Agent SDK `0.3.257`. Inspect the exact Codex wire contract with
 `codex app-server generate-ts --out <temporary-directory>`.
 
@@ -30,10 +39,14 @@ Claude Agent SDK `0.3.257`. Inspect the exact Codex wire contract with
 App launches one native worker per `(Task, Agent)` by default, using Electron's
 Node runtime. No global Node installation is required.
 
+The desktop enables only the bundled Codex CLI by default. Opening the workspace loads project and provider metadata without prewarming a model or creating a draft Task. It preserves historical Bot settings and does not reroute work to a different provider automatically.
+
+- `OPENYAK_ENABLE_CLAUDE=1` explicitly enables Claude Code after restart.
+- `OPENYAK_TEAM_CLI` opts into a trusted custom executable for teams.
 - `OPENYAK_AGENT_TRANSPORT=acp`: retained ACP behavior, after App restart.
 - `OPENYAK_CODEX_BIN`: explicit Codex executable; otherwise the pinned official package.
 - `OPENYAK_CLAUDE_BIN`: explicit CLI executable; otherwise the SDK-bundled Claude Code.
-- Core `--runtimes`: per-Agent `{command,args,env}` launch map. Omitted Agents use ACP.
+- Core `--runtimes`: per-Agent `{command,args,env}` launch map. Standalone Core may discover ACP adapters on PATH. Desktop Core only uses adapters supplied by the host.
 - `OPENYAK_DATA_DIR`: alternate App data directory for isolated desktop tests.
 
 Explicit binary overrides require revalidating compatibility. These are alternative

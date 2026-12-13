@@ -2,6 +2,7 @@
 // OPENYAK_PLAYWRIGHT_MODULE may point to an existing Playwright installation.
 /* global localStorage, window */
 import { createRequire } from 'node:module'
+import { launchLegacyFixture } from './legacy-gui-fixture.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,9 +25,8 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE
 let app
 try {
-  app = await _electron.launch({
+  app = await launchLegacyFixture(_electron, {
     executablePath: require('electron'),
-    args: [join(root, 'app')],
     env,
   })
   const page = await app.firstWindow()
