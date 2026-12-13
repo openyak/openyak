@@ -1,6 +1,8 @@
-<p align="center"><img src="brandkit/banners/team-zh-CN.png" width="100%" alt="OpenYak · 和负责人对话，让团队交付。" /></p>
+<p align="center">
+  <a href="https://open-yak.com/media/team.mp4"><img src="docs/images/en/openyak-demo.gif" width="100%" alt="咖啡店老板想少浪费牛奶，又不想断货。Maya 制作补货计算器，Sam 核对算法，Priya 独立验收。秘书 Alex 向老板汇报，库存还有 10 瓶，订 2 箱就够了。" /></a>
+</p>
 
-<p align="center"><a href="brandkit/video/OpenYak-Demo.mp4">观看 22 秒英文团队协作短片</a></p>
+<p align="center"><a href="https://open-yak.com/media/team.mp4">观看 32 秒英文团队协作短片</a></p>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
@@ -20,9 +22,9 @@
 
 **第一条，说明早班遇到的问题。**
 
-> 早班同事总要心算牛奶订货量。帮我找人做个离线工具，你来负责交付。
+> 我想少浪费牛奶，又怕不够卖。能帮我想个办法吗？
 
-林岚提议请周航核对补货算法、许宁独立验收。你可以先让她改方案，或点 **确认调整**，把分工和项目档案一起保存。点 **团队** 就能看到每个人向谁汇报。
+林岚问起店里的用量，提议做个离线计算器，请周航核对补货算法、许宁独立验收。你可以先让她改方案，或点 **确认调整**，把分工和项目档案一起保存。点 **团队** 就能看到每个人向谁汇报。
 
 ![汇报树中，秘书和项目负责人向你汇报，开发与独立验收向负责人汇报](docs/images/team-tree.png)
 
@@ -52,7 +54,7 @@
 
 </details>
 
-以上是虚构案例的实机截图。演示脚本提供 Bot 回复和示例网页，应用实际执行分工、复核流程和版本保存。截图脚本会打开两版网页，检查库存足够、差一瓶和空输入等情况。[查看复现方法](docs/images/README.md)
+[英文短片](brandkit/README.md#product-film)结合了实机录屏和插画演绎，最后由秘书 Alex 向老板汇报。上面的中文截图另行录制。演示脚本提供 Bot 回复和示例网页，应用实际执行分工、复核流程和版本保存。截图脚本会打开两版网页，检查库存足够、差一瓶和空输入等情况。[查看复现方法](docs/images/README.md)
 
 ## 日常只看需要你决定的事
 

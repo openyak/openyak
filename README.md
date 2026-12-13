@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="brandkit/video/OpenYak-Demo.mp4"><img src="docs/images/en/openyak-demo.gif" width="100%" alt="OpenYak. One chat. A whole team. Maya asks Sam to check a café’s milk order and Priya to review it. Their calculator shows three cases with seven bottles on hand and two cases with ten." /></a>
+  <a href="https://open-yak.com/media/team.mp4"><img src="docs/images/en/openyak-demo.gif" width="100%" alt="A café owner wants to waste less milk without running out. Maya builds an order calculator, Sam checks the math, Priya tests it and Alex briefs the owner. With ten bottles left, order two cases." /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="brandkit/video/OpenYak-Demo.mp4">Watch the film (22s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="https://open-yak.com/media/team.mp4">Watch the demo (32s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 **OpenYak is a desktop app for managing a team of AI Bots.** Tell Maya, your project lead, what you need. She proposes a team, delegates work and brings the result back for you to try. Alex, your secretary, keeps track of progress and flags decisions that need your attention.
@@ -16,9 +16,9 @@ Click **Create project** and name it *Corner Coffee*. Send all three messages to
 
 ### 1. Describe the problem
 
-> We calculate milk orders by hand. Can your team build an offline tool?
+> I want to waste less milk without running out. Can you help?
 
-Maya suggests bringing in Sam to check the math and Riley to review the calculator independently. Ask her to adjust the plan or select **Approve changes** to save the team and project brief together. Open **Team** to see who reports to whom.
+Maya asks how much milk you use and suggests an offline calculator. She proposes bringing in Sam to check the math and Riley to review the calculator independently. Ask her to adjust the plan or select **Approve changes** to save the team and project brief together. Open **Team** to see who reports to whom.
 
 ![Alex and Maya report to the owner. Sam and Riley report to Maya.](docs/images/en/team-tree.png)
 
@@ -50,7 +50,7 @@ Reopening OpenYak brings you back to your last project and its default contact. 
 
 </details>
 
-The [short film](brandkit/README.md#product-film) condenses a real Codex CLI project reviewed by Priya. The screenshots above come from a separate run with Riley. A local script supplies the replies and sample HTML for those screenshots. OpenYak handles delegation, review and versioning. [Reproduce the screenshots](docs/images/README.md).
+The [demo](brandkit/README.md#product-film) combines app footage with illustrated conversations. Priya reviews the calculator and Alex briefs the owner. The screenshots above come from a separate run with Riley. A local script supplies the replies and sample HTML for those screenshots. OpenYak handles delegation, review and versioning. [Reproduce the screenshots](docs/images/README.md).
 
 ## Stay on top of the work
 

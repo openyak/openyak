@@ -9,6 +9,7 @@ Use the English assets by default. The Simplified Chinese set has its own UI cap
 | Asset | English | 简体中文 | Size |
 | --- | --- | --- | --- |
 | Product film | [MP4](video/OpenYak-Demo.mp4) | — | 1920 × 1080 |
+| Film captions | [WebVTT](video/OpenYak-Demo.en.vtt) | [WebVTT](video/OpenYak-Demo.zh-CN.vtt) | 32 seconds |
 | Animated README cover | [GIF](../docs/images/en/openyak-demo.gif) | — | 1120 × 630 |
 | Static banner | [PNG](banners/team-en.png) | [PNG](banners/team-zh-CN.png) | 2400 × 800 |
 | Launch poster | [PNG](posters/team-en.png) | [PNG](posters/team-zh-CN.png) | 1600 × 2000 |
@@ -22,11 +23,11 @@ The poster and still screenshots use a separate run with scripted replies and sa
 
 ## Product film
 
-The 22-second [film](video/OpenYak-Demo.mp4) and [silent loop](../docs/images/en/openyak-demo.gif) follow a team working on one project in the packaged English app. The MP4 uses an original piano score with no narration.
+The [32-second film](video/OpenYak-Demo.mp4) and [silent README loop](../docs/images/en/openyak-demo.gif) follow the same story as the [website demo](https://open-yak.com/media/team.mp4). The MP4 has an original piano score and no narration. English and Simplified Chinese captions are available as separate WebVTT files above.
 
-Corner Coffee asks Maya for a milk order calculator. Maya builds it and asks Sam to check the math. Priya independently reviews six examples. Back in Maya’s chat, the owner opens the calculator and increases stock from 7 to 10 bottles. The order drops from 3 cases to 2.
+A café owner asks how to waste less milk without running out. Maya proposes an order calculator. Sam checks the math and Priya reviews six examples. When the owner changes the stock from 7 to 10 bottles, the order drops from 3 cases to 2. Alex, the project secretary, reports that the calculator passed review and tells the owner how much to order.
 
-The film combines desktop recordings with an illustrated sequence. We retyped the original request in light mode and recorded the actual review card and interactive preview. The portraits and short dialogue dramatize the team's work from the Codex CLI run. The edit condenses the exchanges and skips waiting time.
+The opening shows the new request typed in the packaged English app. The review card and interactive preview come from an earlier Corner Coffee project run with Codex CLI. The portraits, dialogue and Alex’s briefing are illustrated dramatizations.
 
 During the run, Priya asked for an offline browser test. The owner tested the file in Chrome and added the results to the goal. Priya checked the file and reviewed that evidence before approving the calculator.
 
