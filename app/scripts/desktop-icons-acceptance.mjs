@@ -21,6 +21,7 @@ await build({
 const env = { ...process.env, OPENYAK_DATA_DIR: directory }
 delete env.ELECTRON_RUN_AS_NODE
 delete env.ELECTRON_RENDERER_URL
+delete env.OPENYAK_LANGUAGE
 let application
 try {
   application = await _electron.launch({ executablePath: require('electron'), args: [fixturePath], env })
@@ -62,7 +63,7 @@ const realApp = await _electron.launch({ executablePath: require('electron'), ar
 try {
   assert.equal(await realApp.evaluate(({ app }) => app.getPath('userData')), appDirectory)
   const page = await realApp.firstWindow()
-  await page.getByRole('heading', { name: '开始你的第一个项目' }).waitFor()
+  await page.getByRole('heading', { name: 'Start your first project', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: /普通聊天|New chat/ }).count(), 0)
   await page.screenshot({ path: join(appDirectory, 'app.png') })
   console.log(JSON.stringify({ builtAppStarted: true, directory: appDirectory }))

@@ -56,7 +56,8 @@ const codex = join(dir, 'local-codex.mjs')
 await writeFile(codex, await readFile(join(root, 'app/test/fixtures/team-codex-cli.mjs')), { mode: 0o700 })
 const env = {
   ...process.env,
-  OPENYAK_DATA_DIR: dir, OPENYAK_LANGUAGE: "zh-CN",
+  OPENYAK_DATA_DIR: dir,
+  OPENYAK_LANGUAGE: 'zh-CN',
   OPENYAK_TEAM_CLI: cli,
   OPENYAK_CODEX_BIN: codex,
   OPENYAK_CORE_BIN: process.env.OPENYAK_CORE_BIN || join(root, 'core/target/release/openyak-core'),
@@ -148,10 +149,10 @@ async function checkBotOnly() {
 }
 
 async function resize(size) {
-  await desktop.evaluate(
-    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h),
-    size,
-  )
+  // macOS can clamp native windows to the runner's available display. Set
+  // the renderer viewport directly so we test the same CSS breakpoints on CI.
+  const [width, height] = size
+  await page.setViewportSize({ width, height })
   await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, size)
 }
 
@@ -187,9 +188,7 @@ async function checkFormControls(primary) {
 async function checkBotForm(editing) {
   const primary = editing ? '保存设置' : '创建 Bot'
   const shot = editing ? 'bot-settings' : 'bot-form'
-  const size = await desktop.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].getContentSize(),
-  )
+  const size = await page.evaluate(() => [window.innerWidth, window.innerHeight])
   const manager = label('向谁汇报')
   const selected = await manager.inputValue()
   await setTheme('light')
