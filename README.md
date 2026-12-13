@@ -1,12 +1,12 @@
-<p align="center"><img src="brandkit/banners/team-en.png" width="100%" alt="OpenYak · One chat. A whole team." /></p>
+<p align="center">
+  <a href="brandkit/video/OpenYak-Demo.mp4"><img src="docs/images/en/openyak-demo.gif" width="100%" alt="OpenYak. One chat. A whole team. Maya asks Sam to check a café’s milk order and Priya to review it. Their calculator shows three cases with seven bottles on hand and two cases with ten." /></a>
+</p>
 
 <p align="center">
-  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="brandkit/video/OpenYak-Demo.mp4">Watch the film (22s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 **OpenYak is a desktop app for managing a team of AI Bots.** Tell Maya, your project lead, what you need. She proposes a team, delegates work and brings the result back for you to try. Alex, your secretary, keeps track of progress and flags decisions that need your attention.
-
-<p align="center"><img src="docs/images/en/team-lead.png" width="100%" alt="Maya delivers a milk order calculator in chat. Riley has approved it independently and both work items are complete." /></p>
 
 <p align="center"><sub>v2.0.0-alpha.1 · Apple silicon · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
 
@@ -35,6 +35,8 @@ Maya suggests bringing in Sam to check the math and Riley to review the calculat
 
 Check the lead and reviewer, then click **Confirm assignment**. The shop needs 15 more bottles, so the answer is **3 cases**. Maya delivers an offline calculator in chat. Choose **Preview** to try a different stock level or **Export** to save the file for the morning shift.
 
+![Maya delivers a milk order calculator in chat. Riley has approved it independently and both work items are complete.](docs/images/en/team-lead.png)
+
 ### 3. Ask for the next version
 
 > Make a copy for Harbor Coffee. Change only the shop name and keep the original.
@@ -48,7 +50,7 @@ Reopening OpenYak brings you back to your last project and its default contact. 
 
 </details>
 
-These are real desktop captures of a fictional project. A local script supplies the Bot replies and sample HTML. OpenYak runs the delegation, review workflow and versioning. The script opens both pages and tests full stock, a one-bottle shortage and an empty field. [Reproduce the screenshots](docs/images/README.md).
+The [short film](brandkit/README.md#product-film) condenses a real Codex CLI project reviewed by Priya. The screenshots above come from a separate run with Riley. A local script supplies the replies and sample HTML for those screenshots. OpenYak handles delegation, review and versioning. [Reproduce the screenshots](docs/images/README.md).
 
 ## Stay on top of the work
 

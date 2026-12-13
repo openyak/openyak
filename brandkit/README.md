@@ -8,7 +8,9 @@ Use the English assets by default. The Simplified Chinese set has its own UI cap
 
 | Asset | English | 简体中文 | Size |
 | --- | --- | --- | --- |
-| README banner | [PNG](banners/team-en.png) | [PNG](banners/team-zh-CN.png) | 2400 × 800 |
+| Product film | [MP4](video/OpenYak-Demo.mp4) | — | 1920 × 1080 |
+| Animated README cover | [GIF](../docs/images/en/openyak-demo.gif) | — | 1120 × 630 |
+| Static banner | [PNG](banners/team-en.png) | [PNG](banners/team-zh-CN.png) | 2400 × 800 |
 | Launch poster | [PNG](posters/team-en.png) | [PNG](posters/team-zh-CN.png) | 1600 × 2000 |
 | Social preview | [PNG](social/team-en.png) | [PNG](social/team-zh-CN.png) | 1280 × 640 |
 | Team proposal | [PNG](../docs/images/en/team-plan.png) | [PNG](../docs/images/team-plan.png) | 2400 × 1840 |
@@ -16,7 +18,17 @@ Use the English assets by default. The Simplified Chinese set has its own UI cap
 | Delivery | [PNG](../docs/images/en/team-lead.png) | [PNG](../docs/images/team-lead.png) | 2880 × 1848 |
 | Second version | [PNG](../docs/images/en/team-revision.png) | [PNG](../docs/images/team-revision.png) | 2360 × 2140 |
 
-The poster pairs an original illustration with the real desktop app. The coffee shops are fictional. A local fixture supplies sample responses and HTML. The [capture script](../docs/images/README.md) exercises project creation, team approval, delegation, review, delivery and both previews.
+The poster and still screenshots use a separate run with scripted replies and sample HTML. The [capture script](../docs/images/README.md) exercises project creation, team approval, delegation, review, delivery and both previews.
+
+## Product film
+
+The 22-second [film](video/OpenYak-Demo.mp4) and [silent loop](../docs/images/en/openyak-demo.gif) follow a team working on one project in the packaged English app. The MP4 uses an original piano score with no narration.
+
+Corner Coffee asks Maya for a milk order calculator. Maya builds it and asks Sam to check the math. Priya independently reviews six examples. Back in Maya’s chat, the owner opens the calculator and increases stock from 7 to 10 bottles. The order drops from 3 cases to 2.
+
+The film combines desktop recordings with an illustrated sequence. We retyped the original request in light mode and recorded the actual review card and interactive preview. The portraits and short dialogue dramatize the team's work from the Codex CLI run. The edit condenses the exchanges and skips waiting time.
+
+During the run, Priya asked for an offline browser test. The owner tested the file in Chrome and added the results to the goal. Priya checked the file and reviewed that evidence before approving the calculator.
 
 ## Visual identity
 

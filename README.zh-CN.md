@@ -1,5 +1,7 @@
 <p align="center"><img src="brandkit/banners/team-zh-CN.png" width="100%" alt="OpenYak · 和负责人对话，让团队交付。" /></p>
 
+<p align="center"><a href="brandkit/video/OpenYak-Demo.mp4">观看 22 秒英文团队协作短片</a></p>
+
 <p align="center">
   <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
