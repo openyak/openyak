@@ -25,8 +25,9 @@ for (const name of ['OPENAI_API_KEY','OPENYAK_TEAM_CLI','ELECTRON_RUN_AS_NODE','
 let app, page
 const errors = []
 const launch = async () => {
-  app = await _electron.launch({executablePath:createRequire(import.meta.url)('electron'),args:[join(root,'app')],env})
-  page = await app.firstWindow()
+  console.log('Starting isolated first-message desktop')
+  app = await _electron.launch({timeout: 20_000, executablePath:createRequire(import.meta.url)('electron'),args:[join(root,'app')],env})
+  page = await app.firstWindow({timeout: 20_000})
   // Keep a local test window from receiving keystrokes meant for another app.
   if (process.env.OPENYAK_BACKGROUND_TEST === '1') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFocusable(false))
@@ -54,6 +55,7 @@ try {
   await launch()
   await box().waitFor()
   await shot('initial')
+  console.log('Checking engine controls and text import')
   await b('OpenYak 设置').click()
   await page.getByRole('switch', {name:'停用 Codex'}).click()
   await page.getByRole('switch', {name:'启用 Codex'}).waitFor()
@@ -67,6 +69,7 @@ try {
   await page.getByText(/发送前可删改/).waitFor()
   assert.match(await box().inputValue(),/预算.csv[\s\S]*公交,80元/)
   assert.deepEqual(await page.evaluate(()=>window.openyak.request('project.list')),[])
+  console.log('Checking sign-in, draft and offline recovery')
   await send(request)
   await b('使用 ChatGPT 登录').waitFor()
   await shot('login')
@@ -96,6 +99,7 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.openyak.request('project.list')), [])
   await box().press('Enter')
   await text('可以做一份半日游清单。').waitFor()
+  console.log('Checking retry, assignment context and staffing')
   const initial = await state()
   assert.equal(initial.bots.length,2)
   assert.equal(initial.attempts.length,1)
@@ -127,8 +131,10 @@ try {
   assert.equal(staffed.goals.length,0)
   assert.equal(staffed.bots.length,3)
   assert.equal(staffed.proposals.at(-1).reviewer_id,staffed.bots[2].id)
+  console.log('Restarting with the pending assignment')
   await app.close()
   await launch()
+  console.log('Checking scope changes, independent review and handoff')
   await b('确认交办').click()
   await b('保留').waitFor()
   await send('改成100字，其他要求不变。')
@@ -160,6 +166,7 @@ try {
   assert.deepEqual(errors,[])
   console.log('Passed first message, CSV, login, offline, retry, context, team, restart, scope change, review, reminder and handoff')
 } catch (error) {
+  console.error('First-message check failed', error)
   if (page && !page.isClosed()) {
     await shot('first-failure')
     console.error((await page.locator('body').innerText()).slice(-1200))

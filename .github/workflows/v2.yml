@@ -89,6 +89,14 @@ jobs:
       - name: Core process — restart, resume, concurrent questions, cancel and crash
         timeout-minutes: 3
         run: node app/scripts/native-core-smoke.mjs fake
+      - name: Electron — first message, sign-in recovery, staffing and delivery
+        timeout-minutes: 2
+        env:
+          OPENYAK_BACKGROUND_TEST: '1'
+        run: node app/scripts/team-first-message.mjs
+      - name: Codex worker — multiline writes in an isolated working copy
+        timeout-minutes: 3
+        run: node app/scripts/team-runtime-smoke.mjs codex --write
       - name: Project teams — delegation, review, recovery and desktop controls
         timeout-minutes: 4
         # Deterministic fixtures only. No provider credentials are needed.
@@ -96,8 +104,6 @@ jobs:
           node app/scripts/team-core-smoke.mjs
           node app/scripts/team-host-smoke.mjs
           node app/scripts/team-gui-smoke.mjs
-          node app/scripts/team-first-message.mjs
-          node app/scripts/team-runtime-smoke.mjs codex --write
       - name: Electron — file links, rendering, tabs and filesystem boundaries
         timeout-minutes: 3
         run: |
