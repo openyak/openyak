@@ -12,7 +12,7 @@
     "dev": "npm run build:core && npm run dev -w app",
     "build": "npm run build:core && npm run build -w app",
     "check": "cargo test --manifest-path core/Cargo.toml && npm run test -w app && npm run check -w app",
-    "package:mac": "node app/scripts/package-mac.mjs",
+    "package:mac": "install-electron && node app/scripts/package-mac.mjs",
     "test:package": "node app/scripts/packaged-mac-smoke.mjs app/release/mac-arm64/OpenYak.app",
     "brand": "node brandkit/render.mjs",
     "press": "npm run brand && node brandkit/press.mjs",
