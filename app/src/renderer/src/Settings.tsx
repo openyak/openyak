@@ -1,3 +1,4 @@
+import { useConnection } from './teams/StartChat'
 import { t } from './locale'
 import { useCallback, useEffect, useState } from 'react'
 import type {
@@ -30,8 +31,8 @@ interface Props {
 
 function providerDescription(agent: Agent) {
   if (agent.id === 'codex' && agent.available) return t(
-    'Uses your local Codex account. Sign in with codex login before sending a message.',
-    '使用本机的 Codex 账号。首次发消息前，请先用 codex login 登录。',
+    'Connect your ChatGPT account to send messages and run assignments.',
+    '连接 ChatGPT 账号后即可发送消息和交办工作。',
   )
   if (!agent.available) return agent.hint || t(`Install ${agent.name} and sign in to continue.`, `请先安装并登录 ${agent.name}。`)
   return t(`Bots can use your local ${agent.name} sign-in and tools.`, `Bot 可使用本机的 ${agent.name} 登录和工具。`)
@@ -101,6 +102,8 @@ export function Settings({
   onThemeChange,
   projectPath,
 }: Props) {
+  const connection = useConnection(scanning)
+  const { connected } = connection
   const defaultChoices = agents.filter((agent) => agent.available && enabled[agent.id])
   const [capabilities, setCapabilities] = useState<CodexHostCapabilities | null>(null)
   const [capabilityError, setCapabilityError] = useState<string | null>(null)
@@ -228,12 +231,15 @@ export function Settings({
             {agents.map((agent) => {
               const isEnabled = enabled[agent.id]
               const status = statusByAgent[agent.id]
-              const statusLabel = providerStatus(agent, isEnabled, status)
+              const statusLabel = agent.id === 'codex' && isEnabled && agent.available && !connected
+                ? connected === undefined ? t('Checking…', '检测中…') : t('Not connected', '未连接')
+                : providerStatus(agent, isEnabled, status)
               return (
                 <div className="settings-row provider-row" key={agent.id}>
                   <div className="settings-copy">
                     <strong>{agent.name}</strong>
                     <span>{providerDescription(agent)}</span>
+                    {agent.id === 'codex' && agent.available && isEnabled && connected === false && connection.notice}
                     {status?.state === 'exited' && status.detail && (
                       <span className="provider-error">{status.detail}</span>
                     )}

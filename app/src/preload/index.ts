@@ -112,6 +112,14 @@ const api: OpenYakApi = {
     return ipcRenderer.invoke('file:reveal', taskId, reference) as Promise<void>
   },
 
+  codexConnected() {
+    return ipcRenderer.invoke('codex:connected')
+  },
+
+  connectCodex() {
+    return ipcRenderer.invoke('codex:connect')
+  },
+
   codexCapabilities(projectPath = null) {
     return ipcRenderer.invoke('codex:capabilities', projectPath)
   },

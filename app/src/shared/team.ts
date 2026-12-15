@@ -122,14 +122,17 @@ export type TeamProposal = {
       reviewer_id?: string | null
       base_goal_id?: string | null
     }
-  | { action: 'team'; changes: MemberChange[] }
+  | { action: 'team'; changes: MemberChange[]; next_step?: {title: string; objective: string; reviewer_id?: string | null; read_only: boolean} }
+  | { action: 'handoff'; target_id: string; instruction: string }
+  | { action: 'control'; target_id: string; version: number; op: 'pause' | 'update' | 'resume' | 'cancel'; objective?: string }
   | {
       action: 'schedule'
       schedule: {
         op: 'create' | 'update' | 'pause' | 'resume' | 'cancel'
         schedule_id?: string | null
         bot_id?: string | null
-        kind?: 'report' | 'goal' | null
+        kind?: 'report' | 'goal' | 'reminder' | null
+        once_at?: string
         instruction?: string | null
         time?: string | null
         weekdays?: number[] | null
@@ -173,7 +176,7 @@ export interface TeamSchedule {
   weekdays?: number[] // ISO weekdays (Monday = 1), empty for daily
   next_at: string
   enabled: boolean
-  kind: 'digest' | 'report' | 'goal'
+  kind: 'digest' | 'report' | 'goal' | 'reminder'
 }
 export interface TeamSnapshot {
   managed?: boolean
@@ -194,6 +197,7 @@ export interface TeamSnapshot {
   events: TeamEvent[]
   schedules: TeamSchedule[]
 }
+// team.start {name,text,client_id,predictions?} => Project with its first dialog queued atomically.
 // project.managed {name} => Project. team.snapshot {project_id} => TeamSnapshot.
 // team.portfolio {} => { project_id: string, name: string, bots: Bot[], goals: Goal[], pending: number }[]
 // team.configure {settings: Partial<TeamSettings>}
@@ -202,7 +206,7 @@ export interface TeamSnapshot {
 // team.template {template:'solo'|'engineering'|'editorial',engine} or {source_project_id} copies org only
 // bot.create {bot: Partial<Bot> & {name,role,brief,engine}}
 // bot.update {bot_id, bot: Partial<Bot>, revision?} includes paused, memory etc.
-// bot.archive {bot_id}
+// bot.archive / bot.restore {bot_id,revision?}
 // dialog.send {bot_id,text,client_id,goal_id?,base_goal_id?,predictions?} read-only Q&A, may return a draft
 // proposal.resolve {proposal_id,approve} only a pending proposal can be applied/dismissed
 // goal.create {bot_id,text,client_id,title?,reviewer_id?,priority?,read_only?,base_goal_id?} assign work

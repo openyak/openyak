@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Codex app-server double for the desktop proposal flow. Each attempt has its own process.
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import console from 'node:console'
 import process from 'node:process'
@@ -48,6 +50,34 @@ function onboarding(data) {
       brief: '撰写亲子出游指南，核对路线信息和用时。',
     }],
   }
+}
+
+function guided(data) {
+  if (data.kind === 'review') return {action:'review', approved:true, text:'路线与预算已核对。'}
+  if (data.kind === 'work') {
+    assert.match(data.goal, /80元/)
+    assert.match(data.goal, /公交/)
+    if (data.scope_version === 1) return {action:'escalate',text:'需要保留返程时间吗？',options:['保留','不必']}
+    assert.match(data.goal, /100字/)
+    return {action:'deliver',text:'公交半日游清单已完成。', owner_summary:'交付了百字清单。', evidence:['公交，80元以内']}
+  }
+  if (data.question.includes('只能坐公交')) return {text:'可以做一份半日游清单。'}
+  if (data.question.includes('刚才')) {
+    assert.ok(data.chat.some(m=>m.text.includes('80元')))
+    return {action:'team',text:'建议请一位同事独立检查。',project_brief:'周末出行',changes:[
+      {op:'create',name:'方晴',role:'QA',manager_id:data.bot.my_id,brief:'独立检查路线与预算'}
+    ], next_step:{title:'周末路线',objective:'只坐公交，预算80元的半日游。',reviewer_id:'new:0'}}
+  }
+  if (data.question.includes('100字')) {
+    const [goal] = data.goals
+    return {action:'control',text:'收短内容。',op:'update',version:goal.version,target_id:goal.id,
+      objective:goal.objective+'限制100字。'}
+  }
+  if (data.question.includes('提醒')) return {action:'schedule',text:'只提醒一次。',
+    schedule:{op:'create',kind:'reminder',bot_id:data.bot.my_id,instruction:'查看清单',once_at:new Date(Date.now()+6000).toISOString()}}
+  if (data.question.includes('转给')) return {action:'handoff',target_id:data.roster.find(b=>b.system_role==='lead').id,
+    text:'只转交下方内容。',instruction:'请说明返程安排。'}
+  return {text:'返程也可以乘公交。'}
 }
 
 function reply(data) {
@@ -138,6 +168,16 @@ function reply(data) {
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line)
   if (method === 'initialized') continue
+  const marker = name => join(process.env.CODEX_HOME || '.', name)
+  if (method === 'account/read' && existsSync(marker('simulate-signed-out'))) {
+    send({id, result:{account:null, requiresOpenaiAuth:true}})
+    continue
+  }
+  if (method === 'account/login/start') {
+    assert.equal(params.type,'chatgpt')
+    send({id,result:{type:'chatgpt',authUrl:'https://auth.openai.com/test-login'}})
+    continue
+  }
   if (id === 'stage') {
     assert.equal(result.success, true, JSON.stringify(result))
     send({
@@ -172,7 +212,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       assert.deepEqual(schema.properties.next_prompt.type, ['string', 'null'])
       assert.deepEqual(schema.required, ['answer', 'next_prompt'])
     }
-    action = reply(JSON.parse(params.input[0].text.split('\n').at(-1)))
+    const data = JSON.parse(params.input[0].text.split('\n').at(-1))
+    if (data.question === '连接测试' && !existsSync(marker('failed-once'))) {
+      writeFileSync(marker('failed-once'),'')
+      send({id,error:{code:-32000,message:'401 Unauthorized: test-secret'}})
+      continue
+    }
+    action = existsSync(marker('guided-flow')) ? guided(data) : reply(data)
     send({ id, result: { turn } })
     send({ method: 'turn/started', params: { threadId, turn } })
     if (tool && action.action) {
@@ -186,6 +232,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     }
   } else {
     const responses = {
+      'account/read': { account: { type: 'chatgpt' }, requiresOpenaiAuth: true },
       initialize: {},
       'model/list': { data: [{ model: 'fixture', isDefault: true }] },
       'config/read': { config: {} },

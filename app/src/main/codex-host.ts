@@ -21,10 +21,11 @@ interface JsonRpcMessage {
 }
 
 /**
- * Inventory-only client for public Codex host APIs. It never owns a conversation;
+ * Desktop account and inventory client for public Codex host APIs. It never owns a conversation;
  * the per-session native worker (or optional ACP adapter) owns that connection.
  */
 export class CodexHostClient {
+  constructor(private readonly binary?: string) {}
   private child: ChildProcessWithoutNullStreams | null = null
   private nextId = 1
   private pending = new Map<RequestId, PendingRequest>()
@@ -34,8 +35,8 @@ export class CodexHostClient {
     if (this.ready) return this.ready
     this.ready = new Promise<void>((resolve, reject) => {
       const codexBin = nodeRequire.resolve('@openai/codex/bin/codex.js')
-      const child = spawn(process.execPath, [codexBin, 'app-server'], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      const child = spawn(this.binary || process.execPath, this.binary ? ['app-server'] : [codexBin, 'app-server'], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: this.binary ? undefined : '1' },
         stdio: ['pipe', 'pipe', 'pipe'],
       })
       this.child = child

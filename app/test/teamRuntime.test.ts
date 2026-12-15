@@ -315,7 +315,7 @@ test('Codex exposes only team_propose to enabled dialogs without file access or 
           const schema = object(tools[0].inputSchema)
           assert.equal(schema.type, 'object')
           assert.equal(schema.additionalProperties, false)
-          assert.deepEqual(object(object(schema.properties).action).enum, ['goal', 'team', 'brief', 'schedule'])
+          assert.deepEqual(object(object(schema.properties).action).enum, ['goal', 'team', 'brief', 'schedule', 'control', 'handoff'])
           assert.equal(object(object(schema.properties).project_brief).maxLength, 8000)
           const schedule = object(object(schema.properties).schedule)
           assert.equal(schedule.additionalProperties, false)

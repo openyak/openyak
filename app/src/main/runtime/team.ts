@@ -55,24 +55,38 @@ const scheduleSchema = z.strictObject({
   op: z.enum(['create', 'update', 'pause', 'resume', 'cancel']),
   schedule_id: id.optional(),
   bot_id: id.optional(),
-  kind: z.enum(['report', 'goal']).optional(),
+  kind: z.enum(['report', 'goal', 'reminder']).optional(),
+  once_at: z.iso.datetime({ offset: true }).optional(),
   instruction: z.string().trim().min(1).max(16000).optional(),
   time: z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/, 'Use local HH:MM time').optional(),
   weekdays: z.array(z.number().int().min(1).max(7)).max(7)
     .refine(days => new Set(days).size === days.length, 'Weekdays must be unique').optional(),
   every_minutes: z.number().int().min(1).max(525600).optional(),
 }).refine(
+  s => !s.once_at || (!s.time && !s.weekdays && !s.every_minutes && (!s.kind || s.kind === 'reminder')),
+  'Use once_at alone for a one-time reminder.',
+).refine(
   s => !s.every_minutes || (!s.time && !s.weekdays),
   'Choose either every_minutes or local time and optional weekdays.',
 ).refine(({ op, schedule_id, ...fields }) => {
   if (op === 'create')
-    return !schedule_id && fields.bot_id && fields.kind && fields.instruction && (fields.time || fields.every_minutes)
+    return !schedule_id && fields.bot_id && fields.kind && fields.instruction && (fields.kind === 'reminder' ? fields.once_at : fields.time || fields.every_minutes)
   const changed = Object.values(fields).some(value => value !== undefined)
   return schedule_id && (op === 'update' ? changed : !changed)
 }, 'Create requires bot_id, kind, instruction and time or every_minutes. Update needs schedule_id and changes. Other operations require only op and schedule_id.')
 
 const proposalSchema = z.strictObject({
-  action: z.enum(['goal', 'team', 'brief', 'schedule']),
+  action: z.enum(['goal', 'team', 'brief', 'schedule', 'control', 'handoff']),
+  target_id: id.optional(),
+  version: z.number().int().positive().optional(),
+  op: z.enum(['pause','resume','cancel','update']).optional(),
+  instruction: z.string().trim().min(1).max(16000).optional(),
+  next_step: z.strictObject({
+    title: z.string().trim().min(1).max(80),
+    objective: z.string().trim().min(1).max(16000),
+    reviewer_id: id.optional(),
+    read_only: z.boolean().optional(),
+  }).optional(),
   text: z.string().trim().min(1).max(4000),
   project_brief: z.string().trim().min(1).max(8000).optional(),
   title: z.string().trim().min(1).max(80).optional(),
@@ -83,6 +97,14 @@ const proposalSchema = z.strictObject({
   changes: z.array(changeSchema).min(1).max(8).optional(),
   schedule: scheduleSchema.optional(),
 }).refine(draft => {
+  if (draft.action === 'control' || draft.action === 'handoff') {
+    if (!draft.target_id || draft.changes || draft.schedule || draft.project_brief || draft.next_step ||
+      draft.title || draft.reviewer_id || draft.base_goal_id || draft.read_only !== undefined) return false
+    return draft.action === 'handoff'
+      ? draft.instruction && !draft.version && !draft.op && !draft.objective
+      : draft.version && draft.op && !draft.instruction && (draft.op === 'update') === !!draft.objective
+  }
+  if (draft.target_id || draft.version || draft.op || draft.instruction || (draft.next_step && draft.action !== 'team')) return false
   if (draft.action === 'goal') return draft.title && draft.objective && !draft.changes && !draft.schedule
   if (draft.title || draft.objective || draft.reviewer_id || draft.base_goal_id || draft.read_only !== undefined) return false
   if (draft.action === 'brief') return draft.project_brief && !draft.changes && !draft.schedule
@@ -101,6 +123,9 @@ const proposalTool = {
     'Create uses name, role, brief and manager_id. Update uses bot_id and only the changed fields. ' +
     'Use exact roster IDs, or "owner" for manager_id when reporting directly to the project owner. ' +
     'For a new manager in this batch, use "new:0" for a create at changes[0], "new:1" for changes[1], etc. ' +
+    'When staffing for a requested deliverable, include a separate next_step (title, objective, optional reviewer_id or new:0). ' +
+    'For existing work use control with target_id, version and op. For secretary handoff supply lead target_id and instruction. ' +
+    'For a one-time reminder use schedule kind=reminder with once_at (RFC3339) instead of repeat fields. ' +
     'For recurring requests use action=schedule with a schedule object. For op=create supply bot_id, kind, ' +
     'instruction and local time (HH:MM, default 09:00) with optional weekdays (1=Monday to 7=Sunday, []=daily), ' +
     'or every_minutes instead of time and weekdays. Use kind=report for read-only project updates in the ' +

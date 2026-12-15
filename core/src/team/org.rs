@@ -199,6 +199,13 @@ impl Team {
                 max_turns: 20,
                 ..Default::default()
             }
+        } else if method == "bot.restore" {
+            let id = required(p, "bot_id", 128)?;
+            self.bots
+                .iter()
+                .find(|b| b.id == id && b.archived && b.system_role.is_some())
+                .context(tr("This contact cannot be restored.", "无法恢复此联系人"))?
+                .clone()
         } else {
             self.bot(required(p, "bot_id", 128)?)?.clone()
         };
@@ -244,6 +251,11 @@ impl Team {
             self.schedules.retain(|s| s.bot_id != b.id);
             b.archived = true;
             b.paused = true;
+        } else if method == "bot.restore" {
+            b.archived = false;
+            b.paused = false;
+            b.manager_id = None;
+            b.delegates.clear();
         } else {
             merge(
                 &mut b,

@@ -1005,3 +1005,138 @@ fn retry_and_reassignment_keep_original_failure_and_do_not_replay_it() -> Result
     assert_ne!(fresh.id, owner.id);
     Ok(())
 }
+
+fn dialog_plan(t: &mut Team, index: usize, plan: Value) -> Result<String> {
+    let a = start_dialog(t, index);
+    t.attempts
+        .iter_mut()
+        .find(|v| v.id == a.id)
+        .unwrap()
+        .stop("done", "");
+    t.propose(&a, serde_json::from_value(plan)?)?;
+    Ok(t.proposals.last().unwrap().id.clone())
+}
+
+#[test]
+fn hiring_stages_delivery_and_resolves_new_reviewer_without_authorizing_work() {
+    let mut t = new_project();
+    let lead = t.bots[0].id.clone();
+    let plan = json!({"action":"team","text":"增加验收人","project_brief":"离线工具",
+        "changes":[{"op":"create","name":"叶青","role":"QA","brief":"验收","manager_id":lead}],
+        "next_step":{"title":"补货工具","objective":"制作离线页面","reviewer_id":"new:0"}});
+    let id = dialog_plan(&mut t, 0, plan.clone()).unwrap();
+    assert_eq!(t.bots.len(), 2);
+    assert_eq!(t.pending_count(), 1);
+    approve_schedule(&mut t, &id).unwrap();
+    assert!(t.goals.is_empty() && !t.attempts.iter().any(Attempt::live));
+    assert_eq!(t.pending_count(), 1);
+    let mut restored: Team = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+    let next = restored.proposals.last().unwrap().id.clone();
+    approve_schedule(&mut restored, &next).unwrap();
+    assert!(approve_schedule(&mut restored, &next).is_err());
+    assert_eq!(restored.goals.len(), 1);
+    assert_eq!(
+        restored.goals[0].reviewer_id.as_ref(),
+        Some(&restored.bots[2].id)
+    );
+    assert_eq!(restored.goals[0].owner_id, lead);
+    assert_eq!(restored.project_brief, "离线工具");
+    let mut invalid = new_project();
+    let mut bad = plan;
+    bad["changes"][0]["manager_id"] = json!(invalid.bots[0].id);
+    bad["next_step"]["reviewer_id"] = json!("new:9");
+    assert!(dialog_plan(&mut invalid, 0, bad).is_err());
+    assert_eq!(invalid.bots.len(), 2);
+    assert!(invalid.proposals.is_empty());
+}
+
+#[test]
+fn confirmed_scope_changes_keep_one_goal_and_reject_stale_or_peer_controls() {
+    let mut t = new_project();
+    let goal = assign(&mut t, 0, 1);
+    let plan = json!({"action":"control","op":"update","target_id":goal,"version":1,
+        "text":"变更范围","objective":"公交出行，预算80元"});
+    assert!(dialog_plan(&mut t, 1, plan.clone()).is_err());
+    let id = dialog_plan(&mut t, 0, plan.clone()).unwrap();
+    assert_eq!(t.goals[0].objective, "prepare");
+    approve_schedule(&mut t, &id).unwrap();
+    assert_eq!(t.goals.len(), 1);
+    assert_eq!(t.goals[0].version, 2);
+    assert!(dialog_plan(&mut t, 0, plan).is_err());
+    for (op, status) in [
+        ("pause", "paused"),
+        ("resume", "queued"),
+        ("cancel", "cancelled"),
+    ] {
+        let id = dialog_plan(
+            &mut t,
+            0,
+            json!({"action":"control","op":op,"version":2,"target_id":goal,"text":"控制"}),
+        )
+        .unwrap();
+        approve_schedule(&mut t, &id).unwrap();
+        assert_eq!(t.goal(&goal).unwrap().status, status);
+    }
+    assert!(!t.attempts.iter().any(Attempt::live));
+}
+
+#[test]
+fn reminder_is_local_once_and_cannot_repeat_or_turn_into_work() {
+    let mut t = new_project();
+    let at = Utc::now() + chrono::Duration::minutes(5);
+    let mut change = json!({"op":"create","bot_id":t.bots[1].id,"kind":"reminder","instruction":"查看进展","once_at":at.to_rfc3339()});
+    let id = propose_schedule(&mut t, 1, change.clone());
+    assert!(t.schedules.is_empty());
+    approve_schedule(&mut t, &id).unwrap();
+    assert!(!t.scheduled_at(Utc::now()).unwrap());
+    change["every_minutes"] = json!(1);
+    assert!(t
+        .preview_schedule(&serde_json::from_value(change).unwrap())
+        .is_err());
+    let runs = t.attempts.len();
+    assert!(t.scheduled_at(at).unwrap());
+    assert!(!t.scheduled_at(at + chrono::Duration::days(1)).unwrap());
+    assert_eq!(t.attempts.len(), runs);
+    assert!(t.goals.is_empty() && t.schedules.is_empty());
+    assert!(t.messages.last().unwrap().text.contains("查看进展"));
+}
+
+#[test]
+fn a_live_change_cannot_become_a_second_assignment_or_secretary_job() {
+    let mut t = new_project();
+    let plan = json!({"action":"goal","title":"修改文案","objective":"缩短内容","text":"制作新版"});
+    assert!(dialog_plan(&mut t, 1, plan.clone()).is_err());
+    let mut a = start_dialog(&mut t, 0);
+    a.goal_id = Some(assign(&mut t, 0, 1));
+    assert!(t
+        .propose(&a, serde_json::from_value(plan).unwrap())
+        .is_err());
+    assert!(t.proposals.is_empty());
+    assert_eq!(t.goals.len(), 1);
+}
+
+#[test]
+fn secretary_handoff_only_shares_reviewed_text_and_restore_keeps_identity() {
+    let mut t = new_project();
+    let lead = t.bots[0].id.clone();
+    let sec = t.bots[1].id.clone();
+    t.push_message(&sec, None, "user", "private-only", "prior");
+    let plan =
+        json!({"action":"handoff","text":"转交","target_id":lead,"instruction":"请准备修改方案"});
+    assert!(dialog_plan(&mut t, 0, plan.clone()).is_err());
+    let id = dialog_plan(&mut t, 1, plan).unwrap();
+    assert!(!t.attempts.iter().any(Attempt::live));
+    approve_schedule(&mut t, &id).unwrap();
+    let a = claim(&mut t);
+    assert_eq!(a.bot_id, lead);
+    assert_eq!(a.kind, "dialog");
+    assert_eq!(a.instruction, "请准备修改方案");
+    assert!(!t.prompt(&a, "example").unwrap().contains("private-only"));
+    assert!(t.goals.is_empty());
+    t.org("bot.archive", &json!({"bot_id":sec}), &[]).unwrap();
+    t.org("bot.restore", &json!({"bot_id":sec}), &[]).unwrap();
+    assert_eq!(
+        t.available(&sec).unwrap().system_role.as_deref(),
+        Some("secretary")
+    );
+}

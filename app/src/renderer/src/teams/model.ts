@@ -19,6 +19,7 @@ export interface RuntimeRequests {
   onElicitation: (pending: PendingElicitation, response: ElicitationResponse) => void
 }
 export interface WorkspaceProps extends RuntimeRequests {
+  enableCodex: () => void
   predictions: boolean
   projectId: string | null
   projects: Project[]
@@ -38,6 +39,7 @@ export type View = 'overview' | 'chat' | 'inbox' | 'roster' | 'settings' | 'port
 export type Navigate = (view: View, id?: string, goalId?: string) => void
 export type Mutate = (method: string, params: Record<string, unknown>) => Promise<TeamSnapshot | null>
 export interface Session {
+  projectName: string
   predictions: boolean
   data: TeamSnapshot
   navigate: Navigate
@@ -102,7 +104,8 @@ export function isTeamUpdate(message: TeamMessage) {
   return isPeriodicReport(message) || (message.role === 'bot' && message.client_id?.startsWith('secretary:'))
 }
 
-export function scheduleTime({ time, weekdays = [], every_minutes: minutes }: TeamSchedule) {
+export function scheduleTime({ kind, next_at, time, weekdays = [], every_minutes: minutes }: TeamSchedule) {
+  if (kind === 'reminder') return new Date(next_at).toLocaleString(t('en-US', 'zh-CN'), {dateStyle:'medium',timeStyle:'short'})
   if (isEnglish) {
     if (!time) {
       const every = (count: number, unit: string) => count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`

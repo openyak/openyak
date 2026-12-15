@@ -2,6 +2,31 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0-alpha.2](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2) — 2026-12-14
+
+### Changed
+
+- Send your first message to Maya to create a project with Alex as secretary.
+  You can still choose a local folder or configure a team manually.
+- Review staffing and the first assignment separately in chat. You can leave
+  the shared project brief unchanged when you approve the rest of a proposal.
+
+### Added
+
+- Sign in with ChatGPT from OpenYak and return to your first draft. Insert
+  TXT, Markdown, CSV or TSV content into a message and edit it before sending.
+- Ask the lead to change, pause, resume or cancel ongoing work. Review the
+  proposed change before it takes effect.
+- Ask Alex for a one-time reminder or review a message before forwarding it
+  to Maya. Reminders appear in chat while OpenYak is running.
+
+### Fixed
+
+- Keep the first project and its opening message together across a retry.
+  Short follow-ups can use the conversation to prepare an assignment.
+- Keep temporary files for multiline shell writes inside the writable project
+  copy on macOS. The app requires Apple silicon and macOS 13 or later.
+
 ## [2.0.0-alpha.1](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1) — 2026-12-13
 
 ### Changed

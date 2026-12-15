@@ -23,6 +23,7 @@ import { Avatar, BotOptions, Priority, Status, Picker } from './common'
 import { Report } from './Report'
 import { Delivery, DeliveryResult } from './Delivery'
 import { Decision, GoalControls, Progress, RuntimeInbox } from './TeamGoals'
+import { EnableCodex, InsertText, useConnection } from './StartChat'
 import { Proposal } from './Proposal'
 import {
   botName, chatActivity, elapsedTime, emptyDraft, goalHeading, goalSummary, isPeriodicReport, isTeamUpdate, latestFailures,
@@ -149,6 +150,7 @@ function usePrediction(enabled: boolean, projectId: string, botId: string, goalI
 }
 
 export function TeamChat({
+  enableCodex,
   session,
   bot,
   draft,
@@ -158,6 +160,7 @@ export function TeamChat({
   unreadReport,
   markRead,
 }: {
+  enableCodex: () => void
   session: Session
   bot: Bot
   draft: ChatDraft
@@ -167,6 +170,7 @@ export function TeamChat({
   unreadReport?: string
   markRead: (bot: string, message: string) => void
 }) {
+  const connection = useConnection()
   const [showRail, setShowRail] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const closeRail = () => {
@@ -191,6 +195,7 @@ export function TeamChat({
   const submitting = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const messages = data.messages.filter((message) => message.bot_id === bot.id)
+  const secretary = data.bots.find(b => b.system_role === 'secretary' && !b.paused && !b.archived)
   const welcome = messages.length === 1 && messages[0].client_id?.startsWith('welcome:') && !assign
     ? messages[0].text.split('\n\n')
     : null
@@ -280,11 +285,26 @@ export function TeamChat({
     event.preventDefault()
     if (!text.trim() || disabled || busy || submitting.current) return
     submitting.current = true
+    if (bot.engine === 'codex' && !await connection.check()) {
+      submitting.current = false
+      return
+    }
+    // A shorthand follow-up only makes sense in the original private dialog.
+    // Never send it as a stand-alone work order or broadcast a transcript.
+    const followUp = assign && canPropose && messages.some(m => m.role === 'user') &&
+      /刚才|刚刚|上面|之前|照旧|照做|就这样|按.{0,8}(说|聊|讨论|方案)|^(开始|继续|做吧|可以|好的?)[吧了。！! ]*$|as (discussed|above|agreed)|go ahead|do (it|that)|same as|proceed|previous|earlier|what we/i.test(text)
+    if (followUp && (readOnly || reviewer || base || title.trim() || priority !== emptyDraft.priority)) {
+      submitting.current = false
+      session.report(t('Write out the full requirements to keep your assignment options, or return to chat to discuss a plan.',
+        '请写全要求以保留交办选项，或返回对话，让负责人根据刚才的讨论拟定方案。'))
+      return
+    }
+    const direct = assign && !followUp
     const params = {
       bot_id: bot.id,
       expected_bot_revision: bot.revision,
       text: text.trim(),
-      ...(assign
+      ...(direct
         ? {
             reviewer_id: reviewer || null, title: title.trim() || undefined, priority, read_only: readOnly,
             ...(base ? { base_goal_id: base === 'source' ? null : base } : {}),
@@ -296,16 +316,16 @@ export function TeamChat({
     const id = client.current.id
     stick.current = true
     expect(id)
-    const next = await mutate(assign ? 'goal.create' : 'dialog.send', { ...params, client_id: id })
+    const next = await mutate(direct ? 'goal.create' : 'dialog.send', { ...params, client_id: id })
     submitting.current = false
     if (!next) {
       dismiss()
       return
     }
     client.current = null
-    if (assign) {
+    if (direct) {
       updateDraft({ ...emptyDraft, target: next.goals.find((g) => g.client_id === id)?.id ?? '' })
-    } else updateDraft({ text: '' })
+    } else updateDraft({ text: '', assign: false })
     input.current?.focus()
   }
 
@@ -350,7 +370,10 @@ export function TeamChat({
             {welcome && (
               <div className="tm-greeting">
                 <h2>{welcome[0]}</h2>
-                <p className="tm-text">{welcome.slice(1).join('\n\n')}</p>
+                <p className="tm-text">{t(
+                  `I’m ${bot.name}, your project lead for ${session.projectName}. I’ll work out the details and bring in help as needed.${secretary ? ` ${secretary.name} will keep you updated.` : ''}`,
+                  `我是${bot.name}，负责推进「${session.projectName}」。我会和你理清需求、按需找人。${secretary ? `秘书${secretary.name}会帮你跟进进度。` : ''}`
+                )}</p>
               </div>
             )}
             {!messages.length && (
@@ -372,7 +395,9 @@ export function TeamChat({
                   <div>
                     {isTeamUpdate(message) && (
                       <div className="tm-report-label">
-                        {isPeriodicReport(message)
+                        {message.client_id?.startsWith('schedule:') && message.client_id.endsWith(':once')
+                          ? <><CalendarDotsIcon size={16} /><span>{t('Reminder', '单次提醒')}</span></>
+                          : isPeriodicReport(message)
                           ? <><CalendarDotsIcon size={16} /><span>{t('Scheduled report', '定期汇报')}</span></>
                           : <><NoteIcon size={16} /><span>{t('Project update', '项目简报')}</span></>}
                         <time dateTime={message.created_at}>{stamp(message.created_at)}</time>
@@ -421,6 +446,17 @@ export function TeamChat({
                         <GoalControls session={session} goal={linked} recoveryOnly />
                       </div>
                     )}
+                    {message.role === 'system' && message.id === latest?.id && bot.engine === 'codex' &&
+                      messages.some(m => m.role === 'user' && m.client_id === message.client_id) && (
+                      <div className="tm-actions">
+                        <button className="tm-action" disabled={busy || !!text} onClick={() => {
+                          const original = messages.find(m => m.role === 'user' && m.client_id === message.client_id)!
+                          updateDraft({ text: original.text, assign: false, target: original.goal_id ?? '' })
+                          input.current?.focus()
+                        }}>{t('Restore message', '恢复原消息')}</button>
+                        <button className="tm-link" onClick={connection.connect}>{t('Sign in with ChatGPT', '使用 ChatGPT 登录')}</button>
+                      </div>
+                    )}
                     {proposal && <Proposal session={session} proposal={proposal} onAssigned={selectTarget} />}
                     <MessageTools text={message.text} time={message.created_at} report={session.report} />
                   </div>
@@ -453,6 +489,7 @@ export function TeamChat({
         </div>
         <div className="tm-compose-shell">
           {activity && (
+            <div className="tm-activity-row">
             <button
               type="button"
               className={`tm-activity ${activity.state}`}
@@ -472,13 +509,24 @@ export function TeamChat({
               {activity.state !== 'paused' && <Elapsed key={activity.goal.id} from={activity.goal.created_at} />}
               <IconChevronRight size={14} />
             </button>
+            {activity.state !== 'paused' && activity.goal.owner_id === bot.id && (
+              <button className="tm-link" disabled={busy}
+                aria-label={t(`Pause ${goalHeading(activity.goal)}`, `暂停「${goalHeading(activity.goal)}」`)}
+                onClick={() => void mutate('goal.pause', {goal_id: activity.goal.id})}>
+                {t('Pause', '暂停')}
+              </button>
+            )}
+            </div>
           )}
           {activity?.state === 'paused' && activity.goal.owner_id === bot.id && (
             <div className="tm-recovery">
               <GoalControls key={activity.goal.id} session={session} goal={activity.goal} recoveryOnly />
             </div>
           )}
-          {disabled ? (
+          {connection.notice}
+          {disabled && !bot.paused && data.settings.enabled && bot.engine === 'codex' ? (
+            <EnableCodex enable={enableCodex} />
+          ) : disabled ? (
             <div className="tm-disabled">
               {bot.paused
                 ? t('This member is paused.', '这位成员已暂停。')
@@ -491,6 +539,7 @@ export function TeamChat({
             </div>
           ) : (
             <form className="tm-compose" onSubmit={submit}>
+              {assign && canPropose && <p className="tm-sub">{t('Quick assignment starts immediately. Include all requirements, or return to chat for a plan.', '快捷交办会直接开始。请写全要求，或返回对话，先和负责人确认方案。')}</p>}
               {assign && expanded && (
                 <div className="tm-form">
                   <label>
@@ -546,7 +595,7 @@ export function TeamChat({
                   ref={input}
                   autoFocus={(!!welcome || focusTarget) && !disabled}
                   value={text}
-                  readOnly={busy}
+                  readOnly={busy || connection.checking}
                   maxLength={16000}
                   rows={1}
                   aria-label={t(`Message ${bot.name}`, `发给${bot.name}`)}
@@ -607,7 +656,16 @@ export function TeamChat({
                 </span>
               </div>
               <div className="tm-compose-header">
-                <div className="tm-switch" role="group" aria-label={t('Message mode', '发送方式')}>
+                {canPropose && !assign && (
+                  <InsertText text={text} disabled={busy || connection.checking} insert={value => updateDraft({ text: value })} />
+                )}
+                {canPropose && !assign ? (
+                  <button type="button" className="tm-link tm-quick" disabled={busy || connection.checking}
+                    title={t('Advanced assignment', '高级交办')} aria-label={t('Assign goal', '交办目标')}
+                    onClick={() => {updateDraft({assign:true, base:base || origin?.id || ''}); input.current?.focus()}}>
+                    <SlidersHorizontalIcon size={17} />
+                  </button>
+                ) : <div className="tm-switch" role="group" aria-label={t('Message mode', '发送方式')}>
                   <button
                     title={canPropose ? t('Discuss ideas or ask for a plan to approve before work starts', '讨论想法或让负责人拟定方案，确认后执行') : t('Ask for updates or discuss ideas in read-only mode', '只读咨询，了解进展或讨论想法')}
                     type="button"
@@ -634,7 +692,7 @@ export function TeamChat({
                     <TargetIcon size={16} />
                     {t('Assign goal', '交办目标')}
                   </button>
-                </div>
+                </div>}
                 {assign ? (
                   <button
                     className="tm-link"
@@ -670,7 +728,7 @@ export function TeamChat({
                   type="submit"
                   aria-label={assign ? t('Submit goal', '提交目标') : canPropose ? t('Send message', '发送消息') : t('Send question', '发送咨询')}
                   className="tm-send"
-                  disabled={!text.trim() || busy}
+                  disabled={!text.trim() || busy || connection.checking}
                 >
                   <IconArrowUp size={22} />
                 </button>

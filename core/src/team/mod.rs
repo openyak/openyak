@@ -144,7 +144,11 @@ fn persist(c: &Connection, t: &mut Team) -> Result<()> {
     let due = t
         .schedules
         .iter()
-        .filter(|s| s.enabled && t.settings.enabled)
+        .filter(|s| {
+            s.enabled
+                && t.settings.enabled
+                && (s.kind != "reminder" || t.available(&s.bot_id).is_ok())
+        })
         .filter_map(|s| {
             s.next_at
                 .parse::<chrono::DateTime<Utc>>()
@@ -260,6 +264,64 @@ pub fn handles(method: &str) -> bool {
         .any(|p| method.starts_with(p))
 }
 pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
+    if method == "team.start" {
+        let key = required(&p, "client_id", 32)?;
+        ensure!(
+            key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid start ID"
+        );
+        let name = required(&p, "name", 80)?;
+        let text = required(&p, "text", 16000)?;
+        let id = format!("start-{key}");
+        let mut team = Team {
+            project_id: id.clone(),
+            managed: true,
+            ..Default::default()
+        };
+        team.bootstrap(name, &ctx.agents.team_engines())?;
+        team.send(
+            &json!({"client_id":key, "bot_id":team.settings.default_bot_id, "text":text,
+                          "predictions":p["predictions"]}),
+            false,
+        )?;
+        // The project, contacts and first message must survive a restart together.
+        // A retried IPC request gets the existing project without another run.
+        let dir = data_root(ctx)?.join("managed").join(new_id());
+        std::fs::create_dir_all(&dir)?;
+        let mut insert = || -> Result<bool> {
+            let mut store = ctx.store.conn.lock().unwrap();
+            let tx = store.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if tx.execute(
+                "INSERT OR IGNORE INTO projects(id,name,path,created_at) VALUES(?1,?2,?3,?4)",
+                params![id, name, dir.to_string_lossy(), now()],
+            )? == 0
+            {
+                ensure!(
+                    load(&tx, &id)?
+                        .messages
+                        .iter()
+                        .any(|m| m.role == "user" && m.client_id == key && m.text == text),
+                    "Start ID already in use"
+                );
+                return Ok(false);
+            }
+            persist(&tx, &mut team)?;
+            tx.commit()?;
+            Ok(true)
+        };
+        let result = insert();
+        if !matches!(result, Ok(true)) {
+            let _ = std::fs::remove_dir(&dir);
+        }
+        if result? {
+            ctx.out
+                .notify("team.changed", json!({"project_id":id,"seq":team.seq}));
+        }
+        return Ok(json!(ctx
+            .store
+            .get_project(&id)?
+            .context("Missing project")?));
+    }
     if method == "project.managed" {
         let dir = data_root(ctx)?.join("managed").join(new_id());
         let name = required(&p, "name", 100)?;
@@ -320,7 +382,9 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
                     .transpose()?;
                 t.template(&p, origin, &engines)?;
             }
-            "bot.create" | "bot.update" | "bot.archive" => t.org(method, &p, &engines)?,
+            "bot.create" | "bot.update" | "bot.archive" | "bot.restore" => {
+                t.org(method, &p, &engines)?
+            }
             "goal.create" | "dialog.send" => {
                 let client = required(&p, "client_id", 128)?;
                 ensure!(

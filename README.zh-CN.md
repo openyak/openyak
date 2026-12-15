@@ -5,26 +5,26 @@
 <p align="center"><a href="https://open-yak.com/media/team.mp4">观看 32 秒英文团队协作短片</a></p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
+  <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
 
 **OpenYak 是一款在桌面上管理 Bot 团队的应用。** 给项目起个名字，就能和负责人对话。她可以按需组队、分派工作、安排独立验收，再把成果交回给你。秘书会提醒你哪些事需要拍板。
 
 <p align="center"><img src="docs/images/team-lead.png" width="100%" alt="林岚交付牛奶补货计算器，独立验收通过。右侧显示两项工作已完成，底部可以继续迭代。" /></p>
 
-<p align="center"><sub>v2.0.0-alpha.1 · macOS Apple Silicon · Codex CLI · 默认英文，支持简体中文 · <a href="LICENSE">Apache-2.0</a></sub></p>
+<p align="center"><sub>v2.0.0-alpha.2 · Apple 芯片 Mac · macOS 13 或更高版本 · Codex CLI · 默认英文，支持简体中文 · <a href="LICENSE">Apache-2.0</a></sub></p>
 
 ## 一家咖啡店，三条消息，两版交付
 
 新用户默认使用英文界面，项目负责人是 Maya，秘书是 Alex。要体验下方的中文版，在 **OpenYak settings → Language** 选择 **简体中文**，按 **⌘Q** 退出并重新打开应用。语言切换会保留已有成员的姓名和历史消息。
 
-点 **创建项目**，填入「巷口咖啡 · 晨间补货」。下面三条消息都发给林岚，途中只需在对话里审核方案、确认交办。
+第一次打开时直接告诉林岚你的需求。发送后会自动创建项目，秘书程悦也会加入。若提示登录，在浏览器完成登录后回来发送保留的原文。下面三条消息都发给林岚，在同一段对话里确认分工和交付方案。
 
 **第一条，说明早班遇到的问题。**
 
 > 我想少浪费牛奶，又怕不够卖。能帮我想个办法吗？
 
-林岚问起店里的用量，提议做个离线计算器，请周航核对补货算法、许宁独立验收。你可以先让她改方案，或点 **确认调整**，把分工和项目档案一起保存。点 **团队** 就能看到每个人向谁汇报。
+在这个示例里，林岚问起店里的用量，提议做个离线计算器，请周航核对补货算法、许宁独立验收。你可以先让她改方案，或点 **确认调整**，把分工和项目档案一起保存。点 **团队** 就能看到每个人向谁汇报。
 
 ![汇报树中，秘书和项目负责人向你汇报，开发与独立验收向负责人汇报](docs/images/team-tree.png)
 
@@ -45,7 +45,7 @@
 
 > 新店也想用。只把店名换成「晴川咖啡」，其他都不动，原版也留着。
 
-重开应用会回到上次的项目和默认联系人。只填名称创建的项目，下一次交办默认从最近一次可用的文件交付继续。两版各自保留，也可以在旧版上点 **从此版继续**。关联本机目录的项目默认从原目录开始。
+重开应用会回到上次的项目和默认联系人。通过聊天或只填名称创建的项目，下一次交办默认从最近一次可用的文件交付继续。两版各自保留，也可以在旧版上点 **从此版继续**。关联本机目录的项目默认从原目录开始。
 
 <details>
 <summary>查看同一段对话里保留的两个版本</summary>
@@ -66,7 +66,7 @@
 
 ## 本地运行
 
-[下载 Apple Silicon 版 DMG](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg)，打开后将 OpenYak 拖入「应用程序」。[发布页](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1)提供 ZIP 和 SHA-256 校验值。这是本地临时签名的预发布版，未经 Apple 公证。macOS 可能阻止打开下载的应用，也可[从源码构建](docs/packaging.md)。
+[下载 Apple 芯片 Mac 版 DMG（macOS 13 或更高版本）](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg)，打开后将 OpenYak 拖入「应用程序」。[发布页](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2)提供 ZIP 和 SHA-256 校验值。这是本地临时签名的预发布版，未经 Apple 公证。macOS 可能阻止打开下载的应用，也可[从源码构建](docs/packaging.md)。
 
 安装包内置 Codex CLI，沿用本机登录，项目数据与开发版分开。
 
@@ -76,8 +76,6 @@
 git clone https://github.com/openyak/openyak.git
 cd openyak
 npm ci
-# 已登录 Codex 可跳过下一行
-./node_modules/.bin/codex login
 npm run dev
 ```
 

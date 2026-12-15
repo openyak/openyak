@@ -403,7 +403,33 @@ impl Team {
                 &a.bot_id,
                 a.goal_id.as_deref(),
                 "system",
-                reason,
+                if a.engine == "codex" && !a.report() {
+                    let error = reason.to_ascii_lowercase();
+                    if [
+                        "401",
+                        "unauthorized",
+                        "login",
+                        "sign in",
+                        "authentication",
+                        "登录",
+                        "refresh_token",
+                    ]
+                    .iter()
+                    .any(|s| error.contains(s))
+                    {
+                        tr(
+                            "Sign in to reconnect your account and retry.",
+                            "请重新登录，再重发消息。",
+                        )
+                    } else {
+                        tr(
+                            "No reply received. Check your connection and try again.",
+                            "没有收到回复，请检查网络连接后重试。",
+                        )
+                    }
+                } else {
+                    reason
+                },
                 &a.client_id,
             );
         }

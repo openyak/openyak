@@ -575,3 +575,25 @@
   .tm-activity.running .tm-pulse { animation: tm-working 1.8s ease-in-out infinite; }
   @keyframes tm-working { 50% { opacity: .45; } }
 }
+
+.tm-start { overflow: auto; }
+.tm-start .tm-greeting { padding: 22px 20px 12px; }
+.tm-start .tm-compose-header { justify-content: space-between; }
+.tm-start .tm-compose-header > .tm-link { margin-left: 0; }
+.tm-shell .tm-start .tm-sub:not(.md *) { margin-top: 14px; text-align: center; font-size: 12px; line-height: 1.6; }
+.tm-start textarea::placeholder { color: var(--text-secondary); }
+.tm-connection { margin-block: 10px; font-size: 13px; line-height: 1.5; }
+.tm-start .tm-connection { justify-content: center; }
+.tm-shell .tm-start { justify-content: safe center; }
+.tm-shell .tm-quick { margin-right: auto; }
+.tm-shell .tm-compose-header > .tm-quick { margin-left: 0; }
+.tm-shell .tm-quick + .tm-scope { min-width: 0; }
+.tm-activity-row { display: flex; gap: 6px; align-items: center; }
+.tm-activity-row .tm-activity { min-width: 0; flex: 1; }
+.tm-activity-row .tm-link { flex: none; margin-bottom: 6px; }
+
+.tm-insert { display: contents; }
+.tm-compose-header:has(.tm-insert-notice) { flex-wrap: wrap; }
+.tm-insert-notice { flex-basis: 100%; order: 1; padding: 0 6px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.tm-start .tm-compose-header > .tm-send { margin-left: auto; }
+.tm-insert input[hidden] { display: none; }

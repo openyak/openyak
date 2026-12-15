@@ -353,6 +353,27 @@ impl Team {
         g.status = status.into();
         g.summary = clip(summary, 1000);
         g.updated_at = now();
+        let version = g.version;
+        for proposal in &mut self.proposals {
+            if proposal.status == "pending" {
+                if let proposal::Draft::Control {
+                    target_id,
+                    version: expected,
+                    op,
+                    ..
+                } = &proposal.draft
+                {
+                    if target_id == id
+                        && (*expected != version
+                            || matches!(status, "delivered" | "cancelled")
+                            || (op == "resume") != matches!(status, "paused" | "failed")
+                                && matches!(op.as_str(), "resume" | "pause"))
+                    {
+                        proposal.status = "outdated".into();
+                    }
+                }
+            }
+        }
         Ok(())
     }
     pub fn queue(&mut self, mut a: Attempt) {

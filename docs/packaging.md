@@ -1,6 +1,6 @@
 # Build the OpenYak alpha for macOS
 
-[Download the DMG or ZIP](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1) for Apple silicon. The app is ad hoc signed and has not been notarized by Apple. macOS may prevent the downloaded app from opening. To build from source, follow the steps below.
+[Download the DMG or ZIP](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2) for a Mac with Apple silicon running macOS 13 or later. The app is ad hoc signed and has not been notarized by Apple. macOS may prevent the downloaded app from opening. To build from source, follow the steps below.
 
 ## Build and verify
 
@@ -30,7 +30,7 @@ The test uses the bundled Codex CLI with a local model fixture. Live sign-in, pr
 
 ## Sign in and choose a language
 
-OpenYak uses your existing Codex sign-in. If you need to sign in after copying OpenYak to Applications, run the bundled CLI in Terminal and follow its prompts. You can skip a global CLI installation.
+OpenYak uses your existing Codex sign-in. Starting with 2.0.0-alpha.2, select **Sign in with ChatGPT** when prompted, complete sign-in in the browser, then return to your draft and send it. For older releases, run the bundled CLI in Terminal and follow its prompts. You can skip a global CLI installation.
 
 ```sh
 /Applications/OpenYak.app/Contents/Resources/app/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex login

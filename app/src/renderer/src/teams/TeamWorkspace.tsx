@@ -16,7 +16,7 @@ import {
   IconSearch,
   IconClose,
 } from '../icons'
-import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure'
+import { StartChat, EnableCodex } from './StartChat'
 import { Avatar, Modal, Notice, Picker } from './common'
 import {
   draftKey,
@@ -376,7 +376,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
       (item) => item.request.project_id && item.request.project_id !== projectId,
     ).length
   const session: Session | null = data
-    ? { data, navigate, mutate, busy, engines, report, runtime, predictions: props.predictions }
+    ? { data, navigate, mutate, busy, engines, report, runtime, projectName: project?.name ?? '', predictions: props.predictions }
     : null
   const edit = (bot?: Bot, managerId?: string) => {
     setError(null)
@@ -590,17 +590,8 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
         {props.notice && <Notice onClose={props.onClearError}>{props.notice}</Notice>}
         {error && !overlay && <Notice onClose={() => setError(null)}>{error}</Notice>}
         {!project ? (
-          <div className="tm-page">
-            <div className="tm-intro">
-              <TreeStructureIcon size={36} weight="regular" aria-hidden="true" />
-              <h2>{t('Start your first project', '开始你的第一个项目')}</h2>
-              <p>{t('Name your project, then tell your project lead what you want to do.', '给项目起个名字，和负责人聊聊你想做的事。')}</p>
-              <button className="tm-action primary" onClick={newProject}>
-                <IconPlus />
-                {t('Create project', '创建项目')}
-              </button>
-            </div>
-          </div>
+          <StartChat available={codexAvailable} enableCodex={props.enableCodex} predictions={props.predictions}
+            manual={newProject} onCreated={onCreated} report={setError} />
         ) : !session ? (
           <div className="tm-page">
             {error ? (
@@ -631,7 +622,18 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
                 </button>
               </div>
             )}
-            {intro ? (
+            {!!data?.bots.some(b => b.archived && b.system_role) && (intro || view === 'roster') &&
+              data.bots.filter(b => b.archived && b.system_role).map(b => (
+                <div className="tm-disabled" key={b.id}>
+                  {b.name} · {b.role}
+                  <button className="tm-action" disabled={busy} onClick={() => void mutate('bot.restore', { bot_id:b.id, revision:b.revision })}>
+                    {t(`Restore ${b.name}`, `恢复${b.name}`)}
+                  </button>
+                </div>
+              ))}
+            {intro && !manual && !data?.bots.length && !codexAvailable ? (
+              <div className="tm-page"><EnableCodex enable={props.enableCodex} /></div>
+            ) : intro ? (
               <Templates
                 session={session}
                 portfolio={portfolio}
@@ -641,6 +643,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
             ) : view === 'chat' && selected ? (
               <TeamChat
                 key={selected.id}
+                enableCodex={props.enableCodex}
                 tools={tools}
                 session={session}
                 bot={selected}

@@ -19,8 +19,23 @@ pub(super) enum Draft {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_brief: Option<String>,
     },
+    Control {
+        text: String,
+        target_id: String,
+        version: u64,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        objective: Option<String>,
+    },
+    Handoff {
+        text: String,
+        target_id: String,
+        instruction: String,
+    },
     Team {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_step: Option<NextStep>,
         changes: Vec<Change>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_brief: Option<String>,
@@ -35,6 +50,16 @@ pub(super) enum Draft {
     },
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NextStep {
+    title: String,
+    objective: String,
+    reviewer_id: Option<String>,
+    #[serde(default)]
+    read_only: bool,
+}
+
 impl Draft {
     fn project_brief(&self) -> Option<&str> {
         match self {
@@ -42,7 +67,7 @@ impl Draft {
             Self::Team { project_brief, .. } | Self::Goal { project_brief, .. } => {
                 project_brief.as_deref()
             }
-            Self::Schedule { .. } => None,
+            Self::Schedule { .. } | Self::Control { .. } | Self::Handoff { .. } => None,
         }
     }
 }
@@ -269,6 +294,100 @@ impl Team {
         Ok(())
     }
 
+    fn check_control(
+        &self,
+        actor: &str,
+        target: &str,
+        version: u64,
+        op: &str,
+        objective: Option<&str>,
+    ) -> Result<()> {
+        let goal = self.goal(target)?;
+        ensure!(
+            !goal.closed()
+                && goal.version == version
+                && goal.owner_id == actor
+                && !goal.client_id.starts_with("external:"),
+            tr(
+                "Choose a current goal you own.",
+                "请指定自己负责的最新在办目标"
+            )
+        );
+        ensure!(
+            matches!(op, "pause" | "update" | "resume" | "cancel")
+                && (op == "update") == objective.is_some()
+                && (op != "pause" || goal.active())
+                && (op != "resume" || matches!(goal.status.as_str(), "paused" | "failed")),
+            tr(
+                "Check the goal status and proposed change.",
+                "请检查目标状态和变更内容"
+            )
+        );
+        if let Some(value) = objective {
+            bounded(value, 16000)?;
+            ensure!(
+                !value.trim().is_empty() && value.trim() != goal.objective.trim(),
+                tr("Specify the revised requirements.", "请写明变更后的要求")
+            );
+        }
+        Ok(())
+    }
+
+    // New members have real IDs only after the org change. Prepare a separate
+    // pending goal, never a job. Run this on a clone first to validate both.
+    fn staff_and_prepare(
+        &mut self,
+        a: &Attempt,
+        changes: &[Change],
+        step: Option<&NextStep>,
+        engines: &[String],
+    ) -> Result<()> {
+        let first = self.bots.len();
+        self.apply_changes(&a.bot_id, changes, engines)?;
+        if let Some(step) = step {
+            let mut reviewer = step.reviewer_id.clone();
+            if let Some(index) = reviewer.as_deref().and_then(|id| id.strip_prefix("new:")) {
+                let i: usize = index.parse()?;
+                ensure!(
+                    changes.get(i).is_some_and(|c| c.op == "create"),
+                    "Invalid new reviewer"
+                );
+                reviewer = Some(
+                    self.bots[first + changes[..i].iter().filter(|c| c.op == "create").count()]
+                        .id
+                        .clone(),
+                );
+            }
+            let next = Attempt {
+                kind: "dialog".into(),
+                engine: "codex".into(),
+                bot_id: a.bot_id.clone(),
+                client_id: new_id(),
+                goal_id: a.goal_id.clone(),
+                bot_revision: self.available(&a.bot_id)?.revision,
+                instruction: step.objective.clone(),
+                ..Default::default()
+            };
+            self.propose(
+                &next,
+                Draft::Goal {
+                    text: tr(
+                        "The team is ready. Review the first assignment before work begins.",
+                        "团队已就位，还没开工。请确认下面的首份交付方案。",
+                    )
+                    .into(),
+                    title: step.title.clone(),
+                    objective: step.objective.clone(),
+                    reviewer_id: reviewer,
+                    read_only: step.read_only,
+                    base_goal_id: None,
+                    project_brief: None,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn propose(&mut self, a: &Attempt, mut draft: Draft) -> Result<()> {
         ensure!(
             self.can_propose(a),
@@ -324,6 +443,21 @@ impl Team {
                 read_only,
                 ..
             } => {
+                ensure!(
+                    *read_only || bot.system_role.as_deref() != Some("secretary"),
+                    tr(
+                        "Use handoff to send production work to the lead.",
+                        "请把制作需求转交给负责人"
+                    )
+                );
+                if let Some(id) = &a.goal_id {
+                    let linked = self.goal(id)?;
+                    ensure!(
+                        linked.owner_id != a.bot_id || linked.closed(),
+                        tr("Use control to change the selected goal. Clear the selection for separate work.",
+                           "请变更已关联的在办目标。如需另开工作，请先取消关联。")
+                    );
+                }
                 ensure!(
                     !title.trim().is_empty()
                         && title.lines().count() == 1
@@ -404,7 +538,40 @@ impl Team {
                 }
                 text
             }
-            Draft::Team { text, changes, .. } => {
+            Draft::Control {
+                text,
+                target_id,
+                version,
+                op,
+                objective,
+            } => {
+                ensure!(
+                    a.goal_id.as_ref().is_none_or(|id| id == target_id),
+                    "Wrong selected goal"
+                );
+                self.check_control(&a.bot_id, target_id, *version, op, objective.as_deref())?;
+                text
+            }
+            Draft::Handoff {
+                text,
+                target_id,
+                instruction,
+            } => {
+                ensure!(
+                    bot.system_role.as_deref() == Some("secretary")
+                        && self.available(target_id)?.system_role.as_deref() == Some("lead"),
+                    tr("Choose the active project lead.", "请选择当前项目负责人")
+                );
+                bounded(instruction, 16000)?;
+                ensure!(!instruction.trim().is_empty(), "Missing handoff");
+                text
+            }
+            Draft::Team {
+                text,
+                changes,
+                next_step,
+                ..
+            } => {
                 ensure!(
                     self.org_revision == a.org_revision,
                     tr(
@@ -412,8 +579,12 @@ impl Team {
                         "团队已变更，请重新提出方案"
                     )
                 );
-                self.clone()
-                    .apply_changes(&a.bot_id, changes, &["codex".into()])?;
+                self.clone().staff_and_prepare(
+                    a,
+                    changes,
+                    next_step.as_ref(),
+                    &["codex".into()],
+                )?;
                 text
             }
             Draft::Schedule { text, schedule } => {
@@ -473,7 +644,10 @@ impl Team {
             if p.status == "pending"
                 && (changed_bot.is_none_or(|id| id == p.bot_id)
                     || matches!(&p.draft, Draft::Goal { reviewer_id: Some(r), .. } if changed_bot == Some(r.as_str()))
-                    || matches!(p.draft, Draft::Team { .. } | Draft::Schedule { .. }))
+                    || matches!(
+                        p.draft,
+                        Draft::Team { .. } | Draft::Schedule { .. } | Draft::Handoff { .. }
+                    ))
             {
                 p.status = "outdated".into();
                 changed = true;
@@ -518,7 +692,13 @@ impl Team {
         );
         // The enclosing change transaction rolls back the entire batch on error.
         if let Some(brief) = plan.draft.project_brief() {
-            self.set_brief(brief)?;
+            if p["share_brief"] != false || matches!(plan.draft, Draft::Brief { .. }) {
+                self.set_brief(brief)?;
+            } else if let Draft::Goal { project_brief, .. } | Draft::Team { project_brief, .. } =
+                &mut self.proposals[index].draft
+            {
+                *project_brief = None;
+            }
         }
         match plan.draft {
             Draft::Brief { .. } => {}
@@ -545,8 +725,55 @@ impl Team {
                 self.send_request(&request, true, false)?;
                 self.proposals[index].goal_id = Some(self.goals.last().unwrap().id.clone());
             }
-            Draft::Team { changes, .. } => {
-                self.apply_changes(&plan.bot_id, &changes, engines)?;
+            Draft::Team {
+                changes, next_step, ..
+            } => {
+                let context = self
+                    .messages
+                    .iter()
+                    .find(|m| m.id == plan.id)
+                    .and_then(|m| m.goal_id.clone());
+                self.staff_and_prepare(
+                    &Attempt {
+                        bot_id: plan.bot_id.clone(),
+                        goal_id: context,
+                        ..Default::default()
+                    },
+                    &changes,
+                    next_step.as_ref(),
+                    engines,
+                )?;
+            }
+            Draft::Control {
+                target_id,
+                version,
+                op,
+                objective,
+                ..
+            } => {
+                self.check_control(&plan.bot_id, &target_id, version, &op, objective.as_deref())?;
+                self.control(
+                    &format!("goal.{op}"),
+                    &json!({"goal_id":target_id,"text":objective}),
+                )?;
+            }
+            Draft::Handoff {
+                target_id,
+                instruction,
+                ..
+            } => {
+                let lead = self.available(&target_id)?;
+                ensure!(
+                    lead.system_role.as_deref() == Some("lead")
+                        && engines.contains(&lead.engine)
+                        && self.available(&plan.bot_id)?.system_role.as_deref()
+                            == Some("secretary"),
+                    "Lead unavailable"
+                );
+                self.send(
+                    &json!({"bot_id":target_id,"text":instruction,"client_id":new_id()}),
+                    false,
+                )?;
             }
             Draft::Schedule { schedule, .. } => {
                 self.apply_schedule(

@@ -58,16 +58,28 @@ impl Team {
             let mut history = vec![];
             let mut goals = vec![];
             if !external && !a.report() {
-                for m in &self.messages {
-                    if m.client_id == a.client_id {
-                        break;
-                    }
+                // Keep long owner requirements intact across a short follow-up.
+                // Only this contact receives them, never the execution team.
+                let end = self
+                    .messages
+                    .iter()
+                    .position(|m| m.client_id == a.client_id)
+                    .unwrap_or(self.messages.len());
+                let mut budget = 32000;
+                for m in self.messages[..end].iter().rev() {
                     if m.bot_id == b.id && !m.client_id.starts_with("external:") {
                         let goal = m.goal_id.as_deref().and_then(|id| self.goal(id).ok());
-                        history.push(json!({"role":m.role,"text":clip(&m.text,1200),"goal":goal.map(|g| &g.title)}));
+                        let limit = if m.role == "user" { 16000 } else { 1200 };
+                        let text = clip(&m.text, limit.min(budget));
+                        budget -= text.chars().count();
+                        history
+                            .push(json!({"role":m.role,"text":text,"goal":goal.map(|g| &g.title)}));
+                        if budget == 0 || history.len() == 10 {
+                            break;
+                        }
                     }
                 }
-                history = history.split_off(history.len().saturating_sub(10));
+                history.reverse();
             }
             if !external {
                 let mut recent: Vec<_> = self
@@ -105,6 +117,14 @@ impl Team {
                     };
                     let mut goal = json!({"id":g.id,"title":g.title,"owner":self.bot(&g.owner_id).ok().map(|v|&v.name),
                         "status":g.status,"summary":summary,"updated_at":g.updated_at,"milestones":items,"pending":pending});
+                    if !a.report()
+                        && !g.closed()
+                        && b.id == g.owner_id
+                        && !g.client_id.starts_with("external:")
+                    {
+                        goal["objective"] = json!(g.objective);
+                        goal["version"] = json!(g.version);
+                    }
                     if !a.report() && !g.client_id.starts_with("external:") {
                         if !g.read_only && self.delivery_base(&g.id).is_ok() {
                             goal["artifacts"] =
@@ -139,6 +159,8 @@ impl Team {
                 data["pending_proposals"] = Value::Array(self.proposals.iter().rev()
                     .filter(|p| p.status == "pending").take(16).map(|p| {
                         let kind = match &p.draft {
+                            proposal::Draft::Control { .. } => tr("Change active work","调整在办目标"),
+                            proposal::Draft::Handoff { .. } => tr("Send to lead","转交负责人"),
                             proposal::Draft::Brief { .. } => tr("Project brief", "项目档案"),
                             proposal::Draft::Goal { .. } => tr("Goal assignment", "交办目标"),
                             proposal::Draft::Team { .. } => tr("Team changes", "团队调整"),
@@ -188,15 +210,15 @@ impl Team {
                         "You are the project lead and report to the owner. When the owner \
                          shares an idea, first understand who it serves and what outcome they \
                          want. Ask at most one important question at a time. Skip forms and \
-                         template selection. Once the direction is clear, proactively use \
-                         team_propose to draft a project brief and suggest the next step. \
+                         template selection. For advice or an exploratory idea, explain a concrete \
+                         approach and ask the key missing question. Do not propose a brief for this. \
                          Handle simple projects yourself. When the work needs specialists or \
                          the owner asks for a team, propose the smallest suitable team for this \
                          field and include the brief in that same team proposal. New members \
                          should report to you or an appropriate member of your team. Avoid \
                          duplicating the lead or secretary. An initial idea does not authorize \
                          work.",
-                        "你是对项目所有者负责的总负责人。第一次听到项目方向时，先弄清服务对象和希望取得的结果。每次最多追问一个关键问题，不要求填表或挑模板。方向足够明确时，主动用 team_propose 整理项目档案，给出最近一步。简单项目你可以自己完成。确实需要专门分工或用户要求组队时，按实际领域提出尽可能小的团队，在同一个 team 方案中附上档案。新成员默认向你或适合的下属汇报，不重复设置负责人或秘书。不要把初步想法当作开工授权。",
+                        "你是对项目所有者负责的总负责人。第一次听到项目方向时，先弄清服务对象和希望取得的结果。每次最多追问一个关键问题，不要求填表或挑模板。用户问“能怎么做”或还在探索时，直接说一个具体办法，缺信息就问最关键的一点，不要提议保存档案。简单项目你可以自己完成。确实需要专门分工或用户要求组队时，按实际领域提出尽可能小的团队，在同一个 team 方案中附上档案。新成员默认向你或适合的下属汇报，不重复设置负责人或秘书。不要把初步想法当作开工授权。",
                     ),
                     Some("secretary") => tr(
                         "You are the project owner’s secretary. Explain the project record in \
@@ -216,7 +238,7 @@ impl Team {
                 let brief_rule = if b.manager_id.is_none() {
                     tr(
                         "bot.project_brief is the approved shared project brief. When the owner \
-                         establishes the direction or asks to update the brief, use \
+                         explicitly asks to save or update the brief, use \
                          action=brief with project_brief. If you are also proposing a team \
                          change or assignment, include project_brief in that team or goal \
                          proposal instead. This field replaces the entire brief. Use short \
@@ -225,7 +247,7 @@ impl Team {
                          preferences as relevant. Keep only what the owner has confirmed. Omit \
                          unknowns, private details, credentials and unconfirmed suggestions. \
                          Omit the field if nothing changed.",
-                        "bot.project_brief 是已确认的共享项目档案。用户明确项目方向或要求更新档案时用 action=brief，填写 project_brief。若同时组队或交办，在 team 或 goal 中附带 project_brief 即可。该字段是完整替换的简短 Markdown，保留仍适用的既有事实，按需记录项目目的、服务对象、阶段与里程碑、计划、约束、已定决策和偏好。只记录用户认可的内容，略去未知项、隐私、密钥和未经确认的建议。无变化则省略。",
+                        "bot.project_brief 是已确认的共享项目档案。仅当用户明确要求建档或更新档案时用 action=brief，填写 project_brief。若同时组队或交办，在 team 或 goal 中附带 project_brief 即可。该字段是完整替换的简短 Markdown，保留仍适用的既有事实，按需记录项目目的、服务对象、阶段与里程碑、计划、约束、已定决策和偏好。只记录用户认可的内容，略去未知项、隐私、密钥和未经确认的建议。无变化则省略。",
                     )
                 } else {
                     tr(
@@ -239,7 +261,7 @@ impl Team {
                         .filter(|m| !m.archived)
                         .map(|m| {
                             json!({"id":m.id,"name":m.name,"role":m.role,"brief":clip(&m.brief,600),
-                        "manager_id":m.manager_id.as_deref().unwrap_or("owner"),"paused":m.paused,
+                        "system_role":m.system_role,"manager_id":m.manager_id.as_deref().unwrap_or("owner"),"paused":m.paused,
                         "may_edit_local_copy":m.write && !m.paused,
                         "can_assign":self.can_assign(&b.id,&m.id),
                         "can_review_goal":self.can_review_goal(&b.id,&m.id),
@@ -345,7 +367,23 @@ impl Team {
                      周期性汇报或重复工作用 action=schedule，必须调用 team_propose。包括秘书在内，任意成员都可以代项目所有者为本项目其他成员拟定安排，不受 can_manage 限制。schedule.op=create 时 bot_id 取实际执行者（如“让 CTO 每周一汇报”取 CTO 的 ID，未指定则是你），instruction 写每次要做的事。项目进度简报用 kind=report，由指定成员在自己的对话里根据已记录进度作只读汇报。明确要求周期执行实际工作才用 kind=goal，每次创建新目标，绝不能把普通汇报变成交办。\n\
                      按本机时间 time=HH:MM，未说几点默认 09:00 并在 text 说明。weekdays 用数字，周一到周日分别为 1 至 7，每天用空数组，工作日用 [1,2,3,4,5]。固定间隔时单独用 every_minutes。查询时直接依据 schedules 回答，区分已启用、已暂停、仅拟定。已有安排改期用 op=update、schedule_id 和变更字段。暂停、恢复和取消仅传 op=pause、resume 或 cancel 及 schedule_id。找不到明确匹配时先澄清。仅在修改待确认方案时重新提交完整草案。",
                 );
-                return Ok(format!("{boundary}\n{conversation}\n{focus}\n{brief_rule}\n{prediction_rule}\n{proposal_rules}\n{data}"));
+                let routing = "Use plain language. Never ask the owner to choose a mode, template or internal ID. \
+                    Carry prior agreed constraints from chat into the complete objective, including limits, audience, output and exclusions. \
+                    Keep acceptance checks feasible in an offline worker with no desktop or browser. For an offline HTML deliverable, \
+                    plan source inspection and local tests of the actual script with simulated interactions. Distinguish those from \
+                    a real browser test. Never add a mandatory device or browser test unless the owner requested it. If requested, \
+                    preserve it and explain the limitation before asking for approval. \
+                    If a reference is ambiguous, ask one short question. If the owner asks for a result and you can make it, \
+                    propose a goal now. If hiring is needed AND delivery was requested, add next_step to action=team, with title, objective, \
+                    optional read_only and reviewer_id (new:0 for changes[0]). It becomes a separate approval after hiring. \
+                    Omit next_step for staffing alone or if asked to wait. For changes to an unfinished goal you own, never create a new one. \
+                    Use action=control, target_id=goal id, version=goal version, op=pause, resume, cancel, or update. \
+                    Only update takes objective (full replacement retaining all constraints). Clarify ambiguous targets. \
+                    As secretary, to pass a request to the lead use action=handoff with target_id of system_role lead and a self-contained \
+                    instruction for approval. Include only what the owner wants shared. Never start production as secretary. \
+                    For a single reminder use action=schedule, op=create, kind=reminder, bot_id, instruction and once_at \
+                    (future RFC3339 timestamp with offset using local_now), no repeating fields. Never repeat a one-time reminder.";
+                return Ok(format!("{boundary}\n{routing}\n{conversation}\n{focus}\n{brief_rule}\n{prediction_rule}\n{proposal_rules}\n{data}"));
             }
             let consultation = tr(
                 "This is a read-only conversation. Do not create work, touch files or use \
@@ -390,9 +428,10 @@ impl Team {
                  browser is unavailable, you may simulate interactions using the delivered \
                  scripts. Identify what you simulated and what remains untested. Never claim a \
                  real browser was used for a simulation. Do not approve an explicitly required \
-                 check you could not verify. Never fix the work on behalf of the author, \
+                 check you could not verify. When only a required test environment is missing, use escalate to ask the owner \
+                 how to proceed instead of returning unchanged work to the author. Apply confirmed decisions. Never fix the work on behalf of the author, \
                  delegate again or wait for another review.",
-                "你是独立复核人。直接检查当前交付版本，在本轮实际验证可测项，对照要求和证据调用 review，附 approved 布尔值与具体理由。列出输入、预期、实测结果和未验证项。真实浏览器受限时可用交付物的原脚本模拟交互，注明模拟范围和未测项，不能声称已用真实浏览器。明确要求却未验证的验收项不能判为通过。禁止代替执行者修复。不要再次派工或等待其他复核。",
+                "你是独立复核人。直接检查当前交付版本，在本轮实际验证可测项，对照要求和证据调用 review，附 approved 布尔值与具体理由。列出输入、预期、实测结果和未验证项。真实浏览器受限时可用交付物的原脚本模拟交互，注明模拟范围和未测项，不能声称已用真实浏览器。明确要求却未验证的验收项不能判为通过。如果只缺必需的测试环境，用 escalate 请用户决定如何验收，避免让制作人反复提交相同成果。遵守用户已确认的决定。禁止代替执行者修复。不要再次派工或等待其他复核。",
             ),
             "ask" => tr(
                 "Answer only the question you were asked. Use reply to respond to the \
@@ -476,7 +515,7 @@ impl Team {
              covers only your own write access this turn. When read_only=true, nobody may \
              write. Use escalate only when a decision genuinely requires the owner. Send a \
              brief question and options alone, without evidence or files.\n\
-             Use the tools already available in this copy for verification. If desktop or \
+             Prefer apply_patch for files. Verify saved content, not just exit status. Use the tools already available in this copy for verification. If desktop or \
              browser access is unavailable or a launch is blocked, verify locally where \
              possible and list what remains untested. Do not keep launching applications, \
              access personal settings or use system automation.\n\
@@ -485,7 +524,7 @@ impl Team {
              substitution in memory, compare the result with the previous SHA-256 and report \
              any other differences. Never read other working directories.",
             "只操作当前副本，汇报使用相对路径。can_write_in_this_copy 只表示本轮你本人的写权限。read_only=true 时任何人都不得写。只有确需用户决定才用 escalate，单独发送简短问题和 options，不附 evidence 或文件。\n\
-             验收优先在副本内用现有工具验证。没有桌面或浏览器能力，或一次启动受限时，请用本地可验证的方法并如实列出未测项，不要反复尝试启动其他应用、访问个人配置或调用系统自动化。\n\
+             保存文件优先用 apply_patch，核对文件实际内容，不要只看退出状态。验收优先在副本内用现有工具验证。没有桌面或浏览器能力，或一次启动受限时，请用本地可验证的方法并如实列出未测项，不要反复尝试启动其他应用、访问个人配置或调用系统自动化。\n\
              若 base.sha256 有记录，可用来核对上版文件。要求仅作指定替换时，复核人应在内存中撤销该替换并与上版 SHA-256 比较，说明是否还有其他差异。不得读取其他工作目录。",
         );
         let spacing = tr(" ", "");

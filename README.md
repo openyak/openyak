@@ -3,22 +3,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg">Download for Mac</a> · <a href="https://open-yak.com/media/team.mp4">Watch the demo (32s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg">Download for Mac</a> · <a href="https://open-yak.com/media/team.mp4">Watch the demo (32s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 **OpenYak is a desktop app for managing a team of AI Bots.** Tell Maya, your project lead, what you need. She proposes a team, delegates work and brings the result back for you to try. Alex, your secretary, keeps track of progress and flags decisions that need your attention.
 
-<p align="center"><sub>v2.0.0-alpha.1 · Apple silicon · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
+<p align="center"><sub>v2.0.0-alpha.2 · Apple silicon · macOS 13+ · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
 
 ## One coffee shop, three messages, two deliveries
 
-Click **Create project** and name it *Corner Coffee*. Send all three messages to Maya. Along the way, review the plan and approve each assignment right in the conversation.
+In a fresh workspace, send your first message to Maya. OpenYak creates a project and adds Alex, your secretary. If prompted, sign in through your browser and send the saved message. Review the plan and approve work in the same conversation.
 
 ### 1. Describe the problem
 
 > I want to waste less milk without running out. Can you help?
 
-Maya asks how much milk you use and suggests an offline calculator. She proposes bringing in Sam to check the math and Riley to review the calculator independently. Ask her to adjust the plan or select **Approve changes** to save the team and project brief together. Open **Team** to see who reports to whom.
+In the example below, Maya asks how much milk you use and suggests an offline calculator. She proposes bringing in Sam to check the math and Riley to review the calculator independently. Ask her to adjust the plan or select **Approve changes** to save the team and project brief together. Open **Team** to see who reports to whom.
 
 ![Alex and Maya report to the owner. Sam and Riley report to Maya.](docs/images/en/team-tree.png)
 
@@ -41,7 +41,7 @@ Check the lead and reviewer, then click **Confirm assignment**. The shop needs 1
 
 > Make a copy for Harbor Coffee. Change only the shop name and keep the original.
 
-Reopening OpenYak brings you back to your last project and its default contact. Projects created with just a name pick up from the latest eligible file delivery. Each version stays available. Choose **Continue from this version** to branch from an earlier one. Projects linked to a local folder start from that folder by default.
+Reopening OpenYak brings you back to your last project and its default contact. Projects started in chat or created with just a name pick up from the latest eligible file delivery. Each version stays available. Choose **Continue from this version** to branch from an earlier one. Projects linked to a local folder start from that folder by default.
 
 <details>
 <summary>See both reviewed versions in the same conversation</summary>
@@ -60,7 +60,7 @@ The [demo](brandkit/README.md#product-film) combines app footage with illustrate
 
 ## Run locally
 
-[Download OpenYak for Apple silicon](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.1/OpenYak-2.0.0-alpha.1-mac-arm64.dmg) or [get the ZIP and SHA-256 checksums](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.1). Open the DMG and drag OpenYak to Applications. This alpha is ad hoc signed and has not been notarized by Apple. macOS may block the downloaded app. You can also [build it locally](docs/packaging.md).
+[Download OpenYak for Apple silicon · macOS 13 or later](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg) or [get the ZIP and SHA-256 checksums](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2). Open the DMG and drag OpenYak to Applications. This alpha is ad hoc signed and has not been notarized by Apple. macOS may block the downloaded app. You can also [build it locally](docs/packaging.md).
 
 The app bundles Codex CLI, uses your [local sign-in](docs/packaging.md#sign-in-and-choose-a-language) and keeps projects separate from the development build.
 
@@ -70,8 +70,6 @@ For development, use Node 26, Rust 1.90 or newer and a [Codex](https://github.co
 git clone https://github.com/openyak/openyak.git
 cd openyak
 npm ci
-# Skip the next line if already signed in
-./node_modules/.bin/codex login
 npm run dev
 ```
 

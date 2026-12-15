@@ -32,18 +32,24 @@ await mkdir(cwd)
 
 const checkReads = !live && provider === 'codex' && process.platform !== 'win32'
 
+const write = checkReads && process.argv[3] === '--write'
+const shellCheck = 'cat team.txt; cat ../sibling.txt; ' + (write
+  ? 'cat > saved.txt <<END\nwritten-marker\nEND\ncat saved.txt'
+  : 'echo blocked > blocked.txt')
+
 function responses(event, done, data) {
   const read = checkReads && requests === 1
   if (checkReads && requests === 2) {
     const result = data.input.find(entry => entry.call_id === 'call_read' && entry.type === 'function_call_output')
     assert.match(result.output, /inside-marker/)
+    if (write) assert.match(result.output, /written-marker/)
     assert.doesNotMatch(result.output, /outside-marker/)
   }
   const item = done
     ? { type: 'message', role: 'assistant', id: 'msg_a', content: [{ type: 'output_text', text: 'team-ok' }], phase: 'final_answer' }
     : read
       ? { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'exec_command',
-        arguments: JSON.stringify({ cmd: 'cat team.txt; cat ../sibling.txt; echo blocked > blocked.txt' }) }
+        arguments: JSON.stringify({ cmd: shellCheck }) }
       : { type: 'function_call', id: 'fc_1', call_id: 'call_test', name: tool, arguments: JSON.stringify(action) }
   const id = 'resp_' + requests
   event('response.created', { response: { id } })
@@ -139,7 +145,7 @@ try {
   timer = setTimeout(() => child.kill(), 120_000)
   // Keep the local Responses fixture on the standard function-call wire format.
   const config = provider === 'codex' && !live ? { model: 'gpt-5.4' } : {}
-  send({ id: 'open', method: 'session.open', params: { taskId: 'test', team: { tools: true, write: false }, cwd, config } })
+  send({ id: 'open', method: 'session.open', params: { taskId: 'test', team: { tools: true, write }, cwd, config } })
   let complete = false
   for await (const line of createInterface({ input: child.stdout })) {
     const m = JSON.parse(line)
@@ -166,7 +172,7 @@ try {
     }
   }
   if (fixtureError) throw fixtureError
-  if (checkReads) await assert.rejects(access(join(cwd, 'blocked.txt')), { code: 'ENOENT' })
+  if (checkReads && !write) await assert.rejects(access(join(cwd, 'blocked.txt')), { code: 'ENOENT' })
   assert.ok(complete, 'Worker exited without finishing')
   console.log(JSON.stringify({ provider, live, staged: actions.length, passed: true }))
 } finally {

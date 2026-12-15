@@ -386,6 +386,7 @@ export function BotEditor({
     >
       {archive && bot && (
         <>
+          {bot.system_role === 'secretary' && <p>{t('Project updates will stop. Restoring this contact will not restore deleted schedules.', '项目简报将停止。恢复秘书后，需要重新安排已删除的提醒与汇报。')}</p>}
           <p>{t(`Archive ${bot.name}?`, `确定归档「${bot.name}」吗？`)}</p>
           <p className="tm-sub">
             {t('Archived Bots stop receiving assignments. Reassign their direct reports and resolve any open goals first.', '归档后该成员将停止接收新任务。请先转移直属下属、处理未完成的目标。')}

@@ -72,6 +72,10 @@ const errors = []
 async function launch() {
   desktop = await _electron.launch({ executablePath, args, env, timeout: 20_000 })
   page = await desktop.firstWindow()
+  // Keep a local test window from receiving keystrokes meant for another app.
+  if (process.env.OPENYAK_BACKGROUND_TEST === '1') {
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFocusable(false))
+  }
   page.setDefaultTimeout(12_000)
   page.on('pageerror', (error) => errors.push(error.message))
 }
@@ -160,7 +164,12 @@ async function checkFormControls(primary) {
   const manager = label('向谁汇报')
   const engine = label('运行方式')
   assert.equal(await engine.inputValue(), 'custom')
-  const [a, b] = await Promise.all([manager.boundingBox(), engine.boundingBox()])
+  // Opening advanced options scrolls the compact modal. Measure both
+  // controls in the same frame, even if the viewport is still moving.
+  const controls = await Promise.all([manager.elementHandle(), engine.elementHandle()])
+  const [a, b] = await page.evaluate(elements =>
+    elements.map(el => el.getBoundingClientRect().toJSON()), controls)
+  await Promise.all(controls.map(handle => handle.dispose()))
   assert.ok(
     a && b && Math.abs(a.y - b.y) <= 1 && Math.abs(a.height - b.height) <= 1,
     `Manager and runtime controls are misaligned: ${JSON.stringify([a, b])}`,
@@ -557,7 +566,7 @@ async function checkOnboarding() {
   await button('编辑项目').click()
   await button('移除项目').click()
   await button('确认移除').click()
-  await page.getByRole('heading', { name: '开始你的第一个项目' }).waitFor()
+  await page.getByRole('heading', { name: '你想做点什么？' }).waitFor()
 }
 
 async function checkExistingProjects() {
@@ -852,14 +861,14 @@ async function checkSecretaryReports() {
 
 try {
   await launch()
-  await page.getByRole('heading', { name: '开始你的第一个项目' }).waitFor()
+  await page.getByRole('heading', { name: '你想做点什么？' }).waitFor()
   if (process.env.OPENYAK_TEAM_SCREENSHOTS) await setTheme('light')
   assert.deepEqual(legacyRecords(), [])
   await snapshot('initial')
   legacyRecords(true)
   await page.evaluate(() => window.localStorage.setItem('openyak.team.route', 'chat'))
   await page.reload()
-  await page.getByRole('heading', { name: '开始你的第一个项目' }).waitFor()
+  await page.getByRole('heading', { name: '你想做点什么？' }).waitFor()
   await checkBotOnly()
   await checkOnboarding()
   await createFromTemplate('星河工作室')

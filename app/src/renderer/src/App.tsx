@@ -197,6 +197,11 @@ export function App() {
       <TeamWorkspace
         {...runtime}
         predictions={predictions}
+        enableCodex={() => {
+          const next = { ...enabled, codex: true }
+          setEnabled(next)
+          remember(ENABLED_KEY, JSON.stringify(next))
+        }}
         projects={projects}
         portfolio={portfolio}
         projectId={projectId}

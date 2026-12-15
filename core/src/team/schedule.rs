@@ -14,10 +14,18 @@ pub(super) struct ScheduleChange {
     time: Option<String>,
     weekdays: Option<Vec<u8>>,
     every_minutes: Option<i64>,
+    once_at: Option<String>,
 }
 
 impl Schedule {
     fn next(&self, after: DateTime<Utc>) -> Result<String> {
+        if self.kind == "reminder" {
+            ensure!(
+                self.next_at.parse::<DateTime<Utc>>()? > after,
+                tr("Choose a future reminder time.", "请选择未来的提醒时间")
+            );
+            return Ok(self.next_at.clone());
+        }
         let Some(clock) = &self.time else {
             ensure!(
                 (1..=525600).contains(&self.every_minutes),
@@ -61,7 +69,8 @@ impl Schedule {
     }
 
     fn same_plan(&self, other: &Self) -> bool {
-        self.bot_id == other.bot_id
+        (self.kind != "reminder" || self.next_at == other.next_at)
+            && self.bot_id == other.bot_id
             && self.kind == other.kind
             && self.text == other.text
             && self.time == other.time
@@ -102,7 +111,8 @@ impl Team {
             ..Default::default()
         });
         let calendar = change.time.is_some() || change.weekdays.is_some();
-        let timing = calendar || change.every_minutes.is_some();
+        let repeat = calendar || change.every_minutes.is_some();
+        let timing = repeat || change.once_at.is_some();
         match change.op.as_str() {
             "create" | "update" => {
                 if let Some(id) = &change.bot_id {
@@ -110,7 +120,8 @@ impl Team {
                 }
                 if let Some(kind) = &change.kind {
                     ensure!(
-                        matches!(kind.as_str(), "report" | "goal"),
+                        matches!(kind.as_str(), "report" | "goal" | "reminder")
+                            && (creating || (kind == "reminder") == (item.kind == "reminder")),
                         tr(
                             "Choose a recurring report or assignment.",
                             "请选择定期汇报或交办"
@@ -133,6 +144,20 @@ impl Team {
                     )
                 );
                 bounded(&item.text, 16000)?;
+                ensure!(
+                    if item.kind == "reminder" {
+                        !repeat && (!creating || change.once_at.is_some())
+                    } else {
+                        change.once_at.is_none()
+                    },
+                    tr(
+                        "One-time reminders need only once_at, with a date and time zone.",
+                        "单次提醒请只指定含日期和时区的提醒时间"
+                    )
+                );
+                if let Some(date) = &change.once_at {
+                    item.next_at = date.parse::<DateTime<Utc>>()?.to_rfc3339();
+                }
                 if let Some(interval) = change.every_minutes {
                     ensure!(
                         !calendar,
@@ -373,6 +398,24 @@ impl Team {
         }
         for s in self.schedules.clone().iter().filter(|s| s.enabled) {
             if s.next_at.parse::<chrono::DateTime<Utc>>()? > time {
+                continue;
+            }
+            if s.kind == "reminder" {
+                if self.available(&s.bot_id).is_err() {
+                    continue;
+                }
+                self.schedules.retain(|item| item.id != s.id);
+                self.schedule_changed(&s.id);
+                let text = localized!("Reminder: {}", "提醒：{}", s.text);
+                self.push_message(
+                    &s.bot_id,
+                    None,
+                    "bot",
+                    &text,
+                    &format!("schedule:{}:once", s.id),
+                );
+                self.event(None, Some(&s.bot_id), "digest", &text);
+                changed = true;
                 continue;
             }
             changed = true;

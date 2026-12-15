@@ -435,6 +435,8 @@ export interface OpenYakApi {
   openProjectFile(taskId: string, reference: ProjectFileReference): Promise<void>
   revealProjectFile(taskId: string, reference: ProjectFileReference): Promise<void>
   /** Inventory from the public Codex App Server used by the official desktop host. */
+  codexConnected(): Promise<boolean>
+  connectCodex(): Promise<void>
   codexCapabilities(projectPath?: string | null): Promise<CodexHostCapabilities>
   setCodexSkillEnabled(path: string, enabled: boolean): Promise<boolean>
   /** Validate a generated file against its project and create a short-lived preview URL. */

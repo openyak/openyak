@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { t, isEnglish } from '../locale'
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots'
 import { NoteIcon } from '@phosphor-icons/react/dist/csr/Note'
@@ -64,6 +65,13 @@ const scheduleActions = {
   cancel: { action: t('Cancel', '取消'), done: t('Canceled', '已取消'), confirm: t('Confirm cancellation', '确认取消') },
 }
 
+const changes = {
+  update: t('Change requirements', '调整要求'),
+  pause: t('Pause work', '暂停工作'),
+  resume: t('Resume work', '恢复工作'),
+  cancel: t('Cancel work', '取消工作'),
+}
+
 function Receipt({ session, proposal }: Props) {
   const { data, navigate } = session
   if (proposal.action === 'schedule') {
@@ -81,6 +89,16 @@ function Receipt({ session, proposal }: Props) {
       </>
     )
   }
+  if (proposal.action === 'handoff') return (
+    <button className="tm-link" onClick={() => navigate('chat', proposal.target_id)}>
+      {t(`Sent to ${botName(data, proposal.target_id)} · Open chat`, `已转交${botName(data, proposal.target_id)} · 查看对话`)}
+    </button>
+  )
+  if (proposal.action === 'control') return (
+    <button className="tm-link" onClick={() => navigate('goal', proposal.target_id)}>
+      {changes[proposal.op]} · {t('Confirmed · View details', '已确认 · 查看详情')}
+    </button>
+  )
   const goal = proposal.action === 'goal'
   const brief = proposal.action === 'brief'
   const goalId = proposal.goal_id
@@ -88,6 +106,19 @@ function Receipt({ session, proposal }: Props) {
   return (
     <>
       {brief ? t('Project brief updated', '档案已更新') : goal ? `${t('Assigned', '已交办')} · ${proposal.title}` : t('Team updated', '团队已调整')}
+      {proposal.action === 'team' && !proposal.next_step && !data.goals.length &&
+        data.proposals.at(-1)?.id === proposal.id && (
+        <>
+          {t('No work started yet.', '尚未开工。')}
+          <button className="tm-action" disabled={session.busy || !session.engines.includes('codex')}
+            onClick={async () => {
+              const next = await session.mutate('dialog.send', {bot_id:proposal.bot_id, client_id:crypto.randomUUID(),
+                text:t('Use our discussion and agreed constraints to draft the first deliverable for approval. Ask if anything important is missing.',
+                  '请结合刚才的讨论和约束，拟定首份交付方案给我确认。缺少关键信息请先问我。')})
+              if (next) navigate('chat',proposal.bot_id)
+            }}>{t('Plan first delivery', '拟定首份交付方案')}</button>
+        </>
+      )}
       {!brief && (
         <button className="tm-link" onClick={() => goalId ? navigate('goal', goalId) : navigate('roster')}>
           {goal ? delivered ? t('View results', '查看成果') : t('View progress', '查看进度') : t('View reporting lines', '查看汇报关系')}
@@ -102,6 +133,26 @@ function Receipt({ session, proposal }: Props) {
 }
 
 function preview(data: TeamSnapshot, proposal: TeamProposal) {
+  if (proposal.action === 'handoff') {
+    const label = t(`Send to ${botName(data, proposal.target_id)}`, `转交${botName(data, proposal.target_id)}`)
+    return {label, icon:<NoteIcon size={18} />, title:label, details:<p className="tm-text">{proposal.instruction}</p>,
+      note:t('Only this message will be shared. Work does not start yet.', '仅转交以上文字，不会直接开工。'),
+      confirm:t('Confirm handoff', '确认转交')}
+  }
+  if (proposal.action === 'control') {
+    const target = data.goals.find(g => g.id === proposal.target_id)
+    const label = changes[proposal.op]
+    return {label, icon:<TargetIcon size={18} />, title:label,
+      details:<div className="tm-proposal-change">
+        <strong>{target && goalHeading(target)}</strong>
+        <p className="tm-sub">{t('Current requirements', '当前要求')}</p>
+        <p className="tm-text">{target?.objective}</p>
+        {proposal.objective && <><strong>{t('New requirements', '新要求')}</strong><p className="tm-text">{proposal.objective}</p></>}
+      </div>,
+      note:proposal.op === 'update' ? t('Stops current work, closes open questions and restarts this goal.', '停止原工作并关闭旧问题，按新要求继续同一目标。')
+        : proposal.op === 'resume' ? t('Check previous results before resuming.', '恢复前请核对已有成果。') : t('Existing changes will remain.', '已产生的改动会保留。'),
+      confirm:t('Confirm change', '确认变更')}
+  }
   if (proposal.action === 'brief') {
     return {
       label: t('Proposed project brief', '项目档案方案'),
@@ -116,9 +167,10 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
     const { schedule: { op }, schedule_preview: target } = proposal
     const member = data.bots.find((b) => b.id === target.bot_id)
     const goal = target.kind === 'goal'
-    const label = goal ? t('Recurring assignment', '定期交办') : t('Scheduled report', '定期汇报')
+    const once = target.kind === 'reminder'
+    const label = once ? t('One-time reminder', '单次提醒') : goal ? t('Recurring assignment', '定期交办') : t('Scheduled report', '定期汇报')
     const stopped = op === 'pause' || op === 'cancel' || !target.enabled
-    const effect = goal ? t('Each run creates a new goal in a separate copy.', '每次新建目标，在独立副本中执行') : t(`Read-only updates appear in your chat with ${member?.name}.`, `只读项目进展，汇报发到与${member?.name}的对话`)
+    const effect = once ? t('Reminds you once in this chat when OpenYak is running. No model call.', 'OpenYak 运行时在提醒人的对话里提醒一次，不消耗模型额度。') : goal ? t('Each run creates a new goal in a separate copy.', '每次新建目标，在独立副本中执行') : t(`Read-only updates appear in your chat with ${member?.name}.`, `只读项目进展，汇报发到与${member?.name}的对话`)
     return {
       label: t(`Proposed ${label.toLowerCase()}`, label + '方案'),
       icon: <CalendarDotsIcon size={18} />,
@@ -130,7 +182,7 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
           <p className="tm-text">{target.text || t('Project update', '项目简报')}</p>
         </div>
       ),
-      note: stopped ? (op === 'update' ? t('The schedule will stay paused.', '修改后仍保持暂停') : t('Existing goals and messages stay unchanged.', '不影响已有目标和消息')) : effect,
+      note: stopped ? (op === 'update' ? t('The schedule will stay paused.', '修改后仍保持暂停') : t('Existing goals and messages stay unchanged.', '不影响已有目标和消息')) : once ? effect : effect + t(' Requires OpenYak awake and may use your plan allowance.', ' 需要电脑唤醒、应用运行，可能消耗模型额度。'),
       confirm: scheduleActions[op].confirm,
     }
   }
@@ -138,7 +190,7 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
     const base = data.goals.find((g) => g.id === proposal.base_goal_id)
     const review = proposal.reviewer_id ? t(`Independent review by ${botName(data, proposal.reviewer_id)}`, `${botName(data, proposal.reviewer_id)}独立复核`) : t('No independent reviewer', '未指定独立复核人')
     return {
-      label: t('Proposed goal', '项目改进方案'),
+      label: t('Delivery plan', '交付方案'),
       icon: <TargetIcon size={18} />,
       title: proposal.title,
       details: (
@@ -153,7 +205,7 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
           ) : <p className="tm-text">{proposal.objective}</p>}
         </div>
       ),
-      note: proposal.read_only ? t('Read-only. No file changes.', '只读，不修改文件') : base ? t('Create a new version and keep the original.', '创建新版本，保留原版') : t('Create a separate copy of the original project folder.', '从项目原目录创建独立副本'),
+      note: proposal.read_only ? t('Read-only. No file changes.', '只读，不修改文件') : base ? t('Create a new version and keep the original.', '创建新版本，保留原版') : data.managed ? t('Work starts after you confirm.', '确认后开始制作。') : t('Create a separate copy of the original project folder.', '从项目原目录创建独立副本'),
       confirm: t('Confirm assignment', '确认交办'),
     }
   }
@@ -168,18 +220,20 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
         {proposal.changes.map((change, i) => (
           <MemberEdit key={i} data={data} changes={proposal.changes} change={change} />
         ))}
+        {proposal.next_step && <p className="tm-sub">{t(`Next, review “${proposal.next_step.title}” separately before work begins.`, `组队后将单独确认「${proposal.next_step.title}」，现在不会开工。`)}</p>}
         {updating && (
           <p className="tm-sub">{t('This stops current work for affected members and may pause active goals. Goals stay with their current owners.', '调整会中止相关成员当前的工作，可能暂停已有目标。目标不会自动转交。')}</p>
         )}
       </>
     ),
-    note: hiring ? t('New members use Codex · Read-only by default', '新成员使用 Codex · 默认只读') : t('Keep existing file permissions', '保留现有文件权限'),
+    note: hiring ? t('New members can advise and review. They cannot save files.', '新成员可以提供建议和复核，默认不能保存文件。') : t('Keep existing file permissions', '保留现有文件权限'),
     confirm: t('Approve changes', '确认调整'),
   }
 }
 
 export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
   const { data, navigate, mutate, busy } = session
+  const [shareBrief, setShareBrief] = useState(true)
   const { status } = proposal
   if (status !== 'pending') {
     return (
@@ -201,9 +255,10 @@ export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
     )
   }
   const resolve = async (approve: boolean) => {
-    const next = await mutate('proposal.resolve', { proposal_id: proposal.id, approve })
+    const next = await mutate('proposal.resolve', { proposal_id: proposal.id, approve, share_brief: shareBrief })
     const assigned = next?.proposals.find((p) => p.id === proposal.id)?.goal_id
     if (assigned) onAssigned?.(assigned)
+    if (approve && next && proposal.action === 'handoff') navigate('chat', proposal.target_id)
   }
   const disabled = busy || !data.settings.enabled || !session.engines.includes('codex')
   const { label, icon, title, details, note, confirm } = preview(data, proposal)
@@ -228,7 +283,12 @@ export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
       {details}
       {proposal.project_brief && (
         <div className="tm-proposal-brief">
-          {proposal.action !== 'brief' && <strong>{t('Update project brief', '同步更新项目档案')}</strong>}
+          {proposal.action !== 'brief' && (
+            <label className="tm-row">
+              <input type="checkbox" disabled={busy} checked={shareBrief} onChange={event => setShareBrief(event.target.checked)} />
+              {t('Update brief · Shared with all project members', '同步更新项目档案 · 项目全员可见')}
+            </label>
+          )}
           <Report text={proposal.project_brief} />
           {data.project_brief && (
             <details>

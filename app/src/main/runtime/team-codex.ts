@@ -55,6 +55,12 @@ export async function openCodexTeamThread(
     } : {}),
     allow_login_shell: false,
     'shell_environment_policy.inherit': 'core',
+    // The system temp folder is intentionally denied. Keep shell scratch
+    // files (notably zsh heredocs) inside the isolated writable copy.
+    ...(team.write && platform === 'darwin' ? {
+      'shell_environment_policy.set.TMPDIR': cwd,
+      'shell_environment_policy.set.TMPPREFIX': cwd + '/.zsh',
+    } : {}),
     'shell_environment_policy.exclude': ['OPENYAK_*', 'OPENAI_*', 'ANTHROPIC_*', 'CLAUDE_*'],
   }
   for (const name of Object.keys(object(effective.mcp_servers))) {

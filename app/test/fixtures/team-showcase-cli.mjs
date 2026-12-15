@@ -134,6 +134,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } })
   } else {
     const defaults = {
+      'account/read': { account: { type: 'chatgpt' }, requiresOpenaiAuth: true },
       initialize: {}, 'model/list': { data: [{ model: 'fixture', isDefault: true }] },
       'config/read': { config: {} }, 'mcpServerStatus/list': { data: [] },
     }

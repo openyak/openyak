@@ -96,6 +96,8 @@ jobs:
           node app/scripts/team-core-smoke.mjs
           node app/scripts/team-host-smoke.mjs
           node app/scripts/team-gui-smoke.mjs
+          node app/scripts/team-first-message.mjs
+          node app/scripts/team-runtime-smoke.mjs codex --write
       - name: Electron — file links, rendering, tabs and filesystem boundaries
         timeout-minutes: 3
         run: |

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, shell } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -44,6 +44,7 @@ let win: BrowserWindow | null = null
 let core: CoreClient | null = null
 let desktopShell: ReturnType<typeof createDesktopShell> | null = null
 const codexHost = new CodexHostClient()
+const accountHost = new CodexHostClient(process.env.OPENYAK_CODEX_BIN)
 const browserHost = new BrowserHost(
   state => win?.webContents.send('browser:state', state),
   frame => win?.webContents.send('browser:frame', frame),
@@ -499,6 +500,23 @@ async function collectCodexPages(method: string, params: Record<string, unknown>
   return { data }
 }
 
+// Keep account identifiers, OAuth URLs and credentials in the main process.
+handleDesktop('codex:connected', async () => {
+  const { account, requiresOpenaiAuth } = await accountHost.request<{
+    account: unknown; requiresOpenaiAuth: boolean
+  }>('account/read', { refreshToken: false })
+  if (requiresOpenaiAuth && !net.isOnline()) throw new Error('Offline')
+  return !!account || requiresOpenaiAuth === false
+})
+
+handleDesktop('codex:connect', async () => {
+  const login = await accountHost.request<{ type: string; authUrl: string }>('account/login/start', { type: 'chatgpt' })
+  const url = new URL(login.authUrl)
+  if (login.type !== 'chatgpt' || url.origin !== 'https://auth.openai.com' || url.username || url.password)
+    throw new Error('Unexpected sign-in destination')
+  await shell.openExternal(url.toString())
+})
+
 handleDesktop('codex:capabilities', async (_event, projectPath: unknown) => {
   const cwds = typeof projectPath === 'string' && projectPath ? [projectPath] : []
   const calls = await Promise.allSettled([
@@ -594,6 +612,7 @@ if (!app.requestSingleInstanceLock()) {
         client.kill()
       })
       codexHost.kill()
+      accountHost.kill()
       await Promise.allSettled([stopped, browserHost.close()])
     },
     releaseLock: () => app.releaseSingleInstanceLock(),
