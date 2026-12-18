@@ -18,9 +18,22 @@ export function loadLanguage(dir: string): Language {
   return current
 }
 
-export function saveLanguage(dir: string, choice: unknown) {
+export async function saveLanguage(dir: string, choice: unknown, syncCore: (language: Language) => Promise<unknown>) {
   if (choice !== 'en' && choice !== 'zh-CN') throw new Error('Unsupported language')
-  return writeFile(join(dir, 'language'), choice, { mode: 0o600 })
+  if (choice === current) return
+  const file = join(dir, 'language')
+  await writeFile(file, choice, { mode: 0o600 })
+  try {
+    await syncCore(choice)
+  } catch (error) {
+    await writeFile(file, current, { mode: 0o600 })
+    throw error
+  }
+  current = choice
+}
+
+export function currentLanguage() {
+  return current
 }
 
 export function t(en: string, zh: string) {

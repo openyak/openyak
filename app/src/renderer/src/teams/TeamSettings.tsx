@@ -1,4 +1,4 @@
-import { t } from '../locale'
+import { localizedTable, t } from '../locale'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Project, TeamHostPatch, TeamHostState } from '../../../shared/protocol'
 import { IconCopy } from '../icons'
@@ -6,13 +6,13 @@ import { BotOptions, Picker } from './common'
 import { ProjectSettings, type ProjectSettingsProps } from './ProjectSettings'
 import { botName, type Session } from './model'
 
-const numeric = [
+const numeric = localizedTable(() => [
   ['concurrency', t('Concurrent runs', '同时执行数'), 1, 6],
   ['max_turns', t('Max runs per goal', '每个目标的调用上限'), 1, 100],
   ['max_minutes', t('Time limit (minutes)', '运行时间上限（分钟）'), 1, 1440],
   ['max_rework', t('Automatic revisions', '自动返工次数'), 0, 5],
   ['max_depth', t('Delegation depth', '委派层数'), 1, 8],
-] as const
+] as const)
 
 function quotePath(file: string) {
   const escape = navigator.platform.startsWith('Win') ? "''" : "'\\''"
@@ -65,7 +65,7 @@ function HostSettings({ session, projects }: { session: Session; projects: Proje
   const command = access && `node app/scripts/openyak-team.mjs --access ${quotePath(access.file)} status`
   return (
     <>
-      <section className="tm-form tm-option-group">
+      <section className="tm-form tm-option-group tm-host-options">
         <h3>{t('Background activity', '本机后台服务')}</h3>
         <label className="tm-check">
           {t('Keep OpenYak running when the window closes', '关闭窗口后在后台继续运行 OpenYak')}
@@ -77,6 +77,7 @@ function HostSettings({ session, projects }: { session: Session; projects: Proje
             onChange={(e) => void change({ background: e.target.checked })}
           />
         </label>
+        <p className="tm-sub">{t('All projects pause when you quit OpenYak or your computer sleeps.', '适用于所有项目。退出应用或电脑休眠时，后台工作会暂停。')}</p>
         <label className="tm-check">
           {t('Send desktop notifications', '发送桌面通知')}
           <input
@@ -87,7 +88,6 @@ function HostSettings({ session, projects }: { session: Session; projects: Proje
             onChange={(e) => void change({ notifications: e.target.checked })}
           />
         </label>
-        <p className="tm-sub">{t('Applies to all projects. Work pauses when you quit OpenYak or your computer sleeps.', '适用于所有项目。退出应用或电脑休眠时，后台工作会暂停。')}</p>
       </section>
       <section className="tm-form tm-option-group">
         <div className="tm-row">
@@ -95,7 +95,7 @@ function HostSettings({ session, projects }: { session: Session; projects: Proje
           <span className="tm-sub">{access ? t('On', '已开启') : t('Off', '未开启')}</span>
         </div>
         <p className="tm-sub">
-          {t('Let local programs message one Bot through the CLI. Chat uses model credits. Quitting OpenYak or replacing access revokes this authorization.', '允许本机程序通过 CLI 联系指定的 Bot。咨询也会消耗模型额度。退出应用或更换入口会撤销原授权。')}
+          {t('Local programs can message one member via CLI using your model credits. Quitting OpenYak or replacing access revokes authorization.', '本机程序可通过 CLI 咨询一位成员，会消耗模型额度。退出应用或更换入口将撤销授权。')}
         </p>
         {access && (
           <div className="tm-form-group">
@@ -141,9 +141,9 @@ function HostSettings({ session, projects }: { session: Session; projects: Proje
             </button>
           </div>
         )}
-        <form className="tm-form" key={access?.file ?? 'new'} onSubmit={grant}>
-          <label>
-            {t('Bot for local programs', '授权给本机程序的 Bot')}
+        <form className="tm-form tm-access-form" key={access?.file ?? 'new'} onSubmit={grant}>
+          <label className="tm-setting-pair">
+            {t('Contact for local programs', '本机程序联系人')}
             <Picker
               name="bot"
               required
@@ -191,10 +191,10 @@ export function TeamConfig({
     if (updated) setSaved(true)
   }
   return (
-    <div className="tm-page">
+    <div className="tm-page tm-project-options-page">
       <ProjectSettings project={project} session={session} onUpdated={onUpdated} onDeleted={onDeleted} />
       <form className="tm-form tm-option-group" onChange={() => setSaved(false)} onSubmit={configure}>
-        <label>
+        <label className="tm-setting-pair">
           {t('Default contact', '默认联系人')}
           <Picker name="contact" defaultValue={settings.default_bot_id ?? ''}>
             <option value="">{t('Automatic', '由项目选择')}</option>
@@ -206,21 +206,26 @@ export function TeamConfig({
           <textarea
             name="memory"
             maxLength={8000}
-            rows={4}
+            rows={2}
             defaultValue={settings.memory}
             placeholder={t('Add shared guidelines, terms, or project details. Leave out API keys and other secrets.', '团队可以共享的规则、术语或项目事实，不要填写密钥。')}
           />
         </label>
-        <h3>{t('Run limits', '执行限制')}</h3>
-        <div className="tm-limits">
-          {numeric.map(([key, label, min, max]) => (
-            <label key={key}>
-              {label}
-              <input name={key} type="number" min={min} max={max} required defaultValue={settings[key]} />
-            </label>
-          ))}
-        </div>
-        <p className="tm-sub">{t('You can set a separate limit for each Bot. Runs count toward the quota of the account signed in on this device.', '成员也可单独设置调用上限。运行会使用本机登录账号的额度。')}</p>
+        <details className="tm-details tm-run-limits" onInvalid={event => { event.currentTarget.open = true }}>
+          <summary>
+            {t('Run limits', '执行限制')}
+            <small>{t('Concurrency, duration, retries and delegation', '并发、时长、返工与委派')}</small>
+          </summary>
+          <div className="tm-limits">
+            {numeric.map(([key, label, min, max]) => (
+              <label key={key}>
+                {label}
+                <input name={key} type="number" min={min} max={max} required defaultValue={settings[key]} />
+              </label>
+            ))}
+          </div>
+          <p className="tm-sub">{t('Members can have individual limits. Runs count against the signed-in account’s quota.', '成员可单独设置调用上限。运行会使用本机登录账号的额度。')}</p>
+        </details>
         <div className="tm-actions end">
           {saved && (
             <span role="status" className="tm-sub">
@@ -233,7 +238,7 @@ export function TeamConfig({
         </div>
       </form>
       <HostSettings key={project.path} session={session} projects={projects} />
-      <section className="tm-form tm-option-group">
+      <section className="tm-form tm-option-group tm-team-toggle">
         <h3>{t('Team mode', '团队模式')}</h3>
         <p className="tm-sub">
           {t('Disabling the team stops chats, pauses goals, and revokes local access. Resume each goal after you enable the team again.', '停用后停止咨询、暂停目标并撤销本机入口。重新启用后请逐个恢复目标。')}

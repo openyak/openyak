@@ -96,6 +96,9 @@ pub struct Job {
 }
 
 enum Command {
+    // Wake the team worker. The actual request is read from the authoritative
+    // state store only after the active native turn exists.
+    CheckSteering,
     Prompt(Job),
     SetConfig {
         config_id: String,
@@ -140,6 +143,8 @@ pub struct AgentPool {
     // Keep the lease until the native worker exits, even after drop_task has
     // closed its command channel. Team task IDs are single-use.
     team_workers: Mutex<HashSet<String>>,
+    // Coalesce runnable changes without making dispatch wait for the next timer.
+    pub(crate) team_wake: Arc<tokio::sync::Notify>,
 }
 
 /// How long a config change may take before the app is told the agent did not answer.
@@ -147,6 +152,13 @@ const SET_CONFIG_TIMEOUT: Duration = Duration::from_secs(30);
 const SET_CONFIG_TIMED_OUT: &str = "agent did not answer in time";
 
 impl AgentPool {
+    pub(crate) fn check_steering(&self, task: &str) {
+        let handles = self.handles.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(handle) = handles.get(&(task.into(), "codex".into())) {
+            let _ = handle.commands.send(Command::CheckSteering);
+        }
+    }
+
     pub(crate) fn team_workers(&self) -> HashSet<String> {
         self.team_workers
             .lock()
@@ -300,6 +312,7 @@ impl AgentPool {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .remove(&key.0);
+                ctx.agents.team_wake.notify_one();
             }
             let mut handles = ctx.agents.handles.lock().unwrap_or_else(|e| e.into_inner());
             if handles
@@ -733,7 +746,7 @@ impl Connection {
                 Command::SetConfig { reply, .. } => {
                     let _ = reply.send(Err(reason.clone()));
                 }
-                Command::Announce => {}
+                Command::Announce | Command::CheckSteering => {}
             }
         }
         self.status("exited", detail);
@@ -766,6 +779,7 @@ impl Connection {
                 None => match commands.recv().await {
                     None => return Ok(()),
                     Some(Command::Prompt(job)) => job,
+                    Some(Command::CheckSteering) => continue,
                     Some(Command::SetConfig {
                         config_id,
                         value,
@@ -984,6 +998,7 @@ impl Connection {
                 }
                 Some(cmd) = commands.recv() => match cmd {
                     Command::Prompt(next) => queued.push_back(next),
+                    Command::CheckSteering => {}
                     Command::SetConfig { config_id, value, reply } => {
                         let _ = reply.send(
                             self.apply_config(connection, session_id, &config_id, &value).await,

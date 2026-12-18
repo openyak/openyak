@@ -267,7 +267,14 @@ fn dialog_history_and_external_privacy() {
     let mut ext = a;
     ext.client_id = "external:test".into();
     let public = t.prompt(&ext, "sample-project").unwrap();
-    assert!(!public.contains("private") && !public.contains("shared-notes"));
+    for marker in [
+        "private-dialog",
+        "private-notes",
+        "peer-dialog",
+        "shared-notes",
+    ] {
+        assert!(!public.contains(marker));
+    }
 }
 
 #[test]
@@ -491,7 +498,7 @@ fn proposal_cannot_escape_its_branch_grant_access_or_partially_apply() {
         json!({"op":"update","bot_id":qa,"manager_id":"owner"}),
         json!({"op":"update","bot_id":qa,"manager_id":"new:0"}),
         json!({"op":"update","bot_id":qa,"manager_id":qa}),
-        json!({"op":"update","bot_id":qa,"name":"陈栩"}),
+        json!({"op":"update","bot_id":qa,"name":t.bots[2].name}),
         json!({"op":"update","bot_id":"another-project","name":"无效"}),
         json!({"op":"archive","bot_id":qa}),
     ] {
@@ -514,7 +521,7 @@ fn proposal_cannot_escape_its_branch_grant_access_or_partially_apply() {
         let draft = json!({"action":"team","text":"调整","changes":[change]});
         assert!(serde_json::from_value::<proposal::Draft>(draft).is_err());
     }
-    assert_eq!(t.bot(&dev).unwrap().role, "开发");
+    assert_eq!(t.bot(&dev).unwrap().role, tr("Developer", "开发"));
     assert_eq!(t.bot(&dev).unwrap().revision, 1);
     assert!(t.proposals.is_empty());
     let draft = json!({"action":"team","text":"调整","changes":[first]});
@@ -691,6 +698,103 @@ fn new_project() -> Team {
     };
     assert!(t.bootstrap("周末指南", &["codex".into()]).unwrap());
     t
+}
+
+#[test]
+fn first_conversation_keeps_the_problem_and_skips_the_ui_greeting() -> Result<()> {
+    let mut team = new_project();
+    let placeholder = "新项目 · 12月16日";
+    team.placeholder_name = Some(placeholder.into());
+    let request = "我开了个咖啡店，牛奶老是买多了，挺浪费的，能帮我想想办法吗？";
+    let lead = team.bots[0].id.clone();
+    team.send(
+        &json!({"client_id":new_id(),"bot_id":lead,"text":request,"predictions":true}),
+        false,
+    )?;
+    let first = claim(&mut team);
+    let prompt = team.prompt(&first, placeholder)?;
+    let context: Value = serde_json::from_str(prompt.lines().last().unwrap())?;
+    assert_eq!(context["question"], request);
+    assert_eq!(context["chat"], json!([]));
+    assert!(!prompt.contains(placeholder));
+    assert!(prompt.contains(tr("at most one easy question", "最多问一个")));
+    assert!(prompt.contains(tr("Do not assume they need software", "不要默认做软件")));
+    assert!(prompt.contains(r#"{"answer":"","next_prompt":null}"#));
+    team.attempts[0].stop("done", "");
+    team.push_message(&lead, None, "bot", "平时怎么决定买多少？", &first.client_id);
+    team.send(
+        &json!({"client_id":new_id(),"bot_id":lead,"text":"没记过，就凭感觉。"}),
+        false,
+    )?;
+    let next = claim(&mut team);
+    let prompt = team.prompt(&next, placeholder)?;
+    let context: Value = serde_json::from_str(prompt.lines().last().unwrap())?;
+    assert_eq!(context["chat"][0]["text"], request);
+    assert_eq!(context["chat"][1]["text"], "平时怎么决定买多少？");
+    assert!(team.goals.is_empty() && team.work.is_empty() && team.proposals.is_empty());
+    Ok(())
+}
+
+#[test]
+fn only_an_approved_goal_can_name_an_untitled_chat_project() -> Result<()> {
+    let dir = std::env::temp_dir().join(new_id());
+    std::fs::create_dir(&dir)?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = Arc::new(Ctx {
+        store: Store::open(&dir.join("openyak.db"))?,
+        out: crate::rpc::Outbound(tx),
+        agents: crate::agents::AgentPool::default().with_runtimes(serde_json::from_value(
+            json!({"codex":{"command":"unused"}}),
+        )?),
+        projectless_dir: dir.join("projectless").to_string_lossy().into_owned(),
+        permissions: Default::default(),
+        elicitations: Default::default(),
+    });
+    let placeholder = "新项目 · 12月16日";
+    let title = "咖啡店牛奶补货表";
+    for (auto_name, manual, approve, expected) in [
+        (true, None, true, title),
+        (true, Some("我的店"), true, "我的店"),
+        (false, None, true, placeholder),
+        (true, None, false, placeholder),
+    ] {
+        let request = json!({"name":placeholder,"client_id":format!("{:032x}",ulid::Ulid::new().0),
+            "text":"牛奶买太多了，帮我做个简单的表吧。","auto_name":auto_name});
+        let project = rpc(&ctx, "team.start", request.clone())?;
+        let id = project["id"].as_str().unwrap();
+        let (team, _) = change(&ctx, id, |_, t| {
+            let first = claim(t);
+            t.attempts[0].stop("done", "");
+            t.propose(
+                &first,
+                serde_json::from_value(json!({"action":"goal","title":title,
+                    "text":"每天看一眼就知道该买多少。","objective":"记下用量和余量，给出下次购买建议。"}))?,
+            )?;
+            Ok(((), true))
+        })?;
+        assert_eq!(ctx.store.get_project(id)?.unwrap().name, placeholder);
+        assert!(team.goals.is_empty());
+        if let Some(name) = manual {
+            ctx.store.rename_project(id, name)?;
+        }
+        while rx.try_recv().is_ok() {}
+        let state = rpc(
+            &ctx,
+            "proposal.resolve",
+            json!({"project_id":id,"proposal_id":team.proposals[0].id,"approve":approve}),
+        )?;
+        assert_eq!(
+            state["goals"].as_array().unwrap().len(),
+            usize::from(approve)
+        );
+        let event: Value = serde_json::from_str(&rx.try_recv()?)?;
+        assert_eq!(event["params"]["project_renamed"], expected == title);
+        assert_eq!(rpc(&ctx, "team.start", request)?["name"], expected);
+        assert_eq!(ctx.store.get_project(id)?.unwrap().path, project["path"]);
+    }
+    drop(ctx);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[test]
@@ -1139,4 +1243,430 @@ fn secretary_handoff_only_shares_reviewed_text_and_restore_keeps_identity() {
         t.available(&sec).unwrap().system_role.as_deref(),
         Some("secretary")
     );
+}
+
+#[test]
+fn live_call_only_shares_from_join_and_never_grants_tools_or_private_context() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let pm = t.bots[1].id.clone();
+    let dev = t.bots[2].id.clone();
+    t.bots[2].memory = "MEMORY_SECRET".into();
+    t.push_message(&dev, None, "user", "DM_SECRET", "private");
+    let start = json!({"op":"start","call_id":"room","members":[pm],"topic":"release"});
+    t.call(&start, &engines).unwrap();
+    t.call(&start, &engines).unwrap();
+    assert_eq!(t.calls.len(), 1);
+    let send = |id: &str, bot: &str, text: &str| json!({"op":"say","call_id":"room","client_id":id,"bot_id":bot,"text":text});
+    assert!(t.call(&send("q", &dev, "forbidden"), &engines).is_err());
+    t.call(&send("q", &pm, "BEFORE_JOIN"), &engines).unwrap();
+    let a = claim(&mut t);
+    assert!(!t.can_propose(&a) && !a.write);
+    t.call(&json!({"op":"stop","call_id":"room"}), &engines)
+        .unwrap();
+    assert!(t.active_task(a.task_id.as_deref().unwrap()).is_err());
+    t.call(
+        &json!({"op":"invite","call_id":"room","members":[dev]}),
+        &engines,
+    )
+    .unwrap();
+    let request = send("q2", &dev, "AFTER_JOIN");
+    t.call(&request, &engines).unwrap();
+    t.call(&request, &engines).unwrap();
+    let a = claim(&mut t);
+    let prompt = t.prompt(&a, "test").unwrap();
+    assert!(prompt.contains("AFTER_JOIN"));
+    assert!(
+        !prompt.contains("BEFORE_JOIN")
+            && !prompt.contains("DM_SECRET")
+            && !prompt.contains("MEMORY_SECRET")
+    );
+    t.attempts.last_mut().unwrap().stop("done", "");
+    t.call_reply(&a, a.call.as_ref().unwrap(), "reply").unwrap();
+    assert_eq!(t.calls[0].lines.len(), 3);
+    t.call(&json!({"op":"end","call_id":"room"}), &engines)
+        .unwrap();
+    assert!(t.call_reply(&a, a.call.as_ref().unwrap(), "late").is_err());
+    for (mode, bot) in [("minutes", &pm), ("review", &dev)] {
+        t.call(
+            &json!({"op":mode,"call_id":"room","bot_id":bot,"client_id":mode}),
+            &engines,
+        )
+        .unwrap();
+        let a = claim(&mut t);
+        assert!(!t.prompt(&a, "test").unwrap().contains("BEFORE_JOIN"));
+        t.attempts.last_mut().unwrap().stop("done", "");
+        t.call_reply(&a, a.call.as_ref().unwrap(), mode).unwrap();
+    }
+    assert_eq!(t.calls[0].lines.len(), 3);
+    assert_eq!(t.calls[0].review.as_ref().unwrap().text, "review");
+    assert!(!t
+        .messages
+        .iter()
+        .any(|m| m.text == "AFTER_JOIN" || m.text == "review"));
+}
+
+#[test]
+fn rescheduling_preserves_the_invitation_and_only_rings_at_the_new_time() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let at = Utc::now() + chrono::Duration::hours(1);
+    let later = at + chrono::Duration::hours(1);
+    let organizer = t.bots[0].id.clone();
+    let member = t.bots[1].id.clone();
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[organizer],"topic":"old","at":at}),
+        &engines,
+    )
+    .unwrap();
+    t.calls[0].invitation_id = Some("invite".into());
+    t.calls[0].organizer_id = Some(organizer.clone());
+    let edit = json!({"op":"reschedule","call_id":"room","expected_at":at,"at":later,
+        "members":[member],"topic":"new","repeat":"weekly"});
+    t.call(&edit, &engines).unwrap();
+    assert_eq!(t.calls.len(), 1);
+    let c = &t.calls[0];
+    assert_eq!(c.id, "room");
+    assert_eq!(c.invitation_id.as_deref(), Some("invite"));
+    assert_eq!(c.organizer_id.as_ref(), Some(&organizer));
+    assert_eq!(c.topic, "new");
+    assert_eq!(c.status, "scheduled");
+    assert_eq!(c.repeat, "weekly");
+    assert_eq!(c.at, later);
+    assert_eq!(c.members.len(), 1);
+    assert_eq!(c.members[0].bot_id, member);
+    assert!(t.call(&edit, &engines).is_err());
+    let mut cancel = json!({"op":"delete","call_id":"room","expected_at":at});
+    assert!(t.call(&cancel, &engines).is_err());
+    assert!(!t.ring_calls(at).unwrap());
+    assert!(t.ring_calls(later).unwrap());
+    assert_eq!(t.calls[0].status, "ringing");
+    assert_eq!(t.calls.len(), 2);
+    cancel["expected_at"] = json!(later);
+    assert!(t.call(&cancel, &engines).is_err());
+    let mut stale = edit;
+    stale["expected_at"] = json!(later);
+    assert!(t.call(&stale, &engines).is_err());
+    t.call(&json!({"op":"decline","call_id":"room"}), &engines)
+        .unwrap();
+    assert!(t.call(&cancel, &engines).is_err());
+    t.call(&json!({"op":"delete","call_id":"room"}), &engines)
+        .unwrap();
+    let next = &t.calls[0];
+    assert_eq!(next.repeat, "weekly");
+    let cancel = json!({"op":"delete","call_id":next.id,"expected_at":next.at});
+    t.call(&cancel, &engines).unwrap();
+    assert!(t.calls.is_empty() && t.attempts.is_empty() && t.messages.is_empty());
+}
+
+#[test]
+fn invalid_calendar_edits_leave_the_original_call_intact() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let at = Utc::now() + chrono::Duration::hours(1);
+    let member = t.bots[0].id.clone();
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[member],"topic":"old","at":at}),
+        &engines,
+    )
+    .unwrap();
+    let before = json!(t.calls);
+    let edit = json!({"op":"reschedule","call_id":"room","expected_at":at,
+        "at":at + chrono::Duration::days(1),"members":[member],"topic":"new","repeat":"daily"});
+    for (field, invalid) in [
+        ("expected_at", Value::Null),
+        ("at", Value::Null),
+        ("at", json!(Utc::now())),
+        ("topic", json!("  ")),
+        ("repeat", json!("monthly")),
+        ("members", json!([])),
+        ("members", json!([member, member])),
+        ("members", json!([member, "missing"])),
+    ] {
+        let mut p = edit.clone();
+        p[field] = invalid;
+        assert!(t.call(&p, &engines).is_err());
+        assert_eq!(json!(t.calls), before);
+    }
+}
+
+#[test]
+fn scheduled_call_rings_once_skips_missed_occurrences_and_never_starts_workers() {
+    let mut t = setup();
+    let at = Utc::now() + chrono::Duration::hours(1);
+    t.call(&json!({"op":"start","call_id":"room","members":[t.bots[0].id],"topic":"daily","repeat":"daily","at":at}),&["codex".into()]).unwrap();
+    assert!(!t.scheduled_at(Utc::now()).unwrap());
+    assert!(t.scheduled_at(at).unwrap());
+    assert!(!t.scheduled_at(at).unwrap());
+    assert_eq!(t.calls[0].status, "ringing");
+    assert_eq!(t.calls.len(), 2);
+    t.scheduled_at(at + chrono::Duration::hours(80)).unwrap();
+    assert_eq!(t.calls[0].status, "missed");
+    assert_eq!(t.calls[1].status, "missed");
+    assert_eq!(t.calls[2].status, "scheduled");
+    assert_eq!(t.events.iter().filter(|e| e.kind == "call").count(), 1);
+    assert!(t.attempts.is_empty());
+}
+
+#[test]
+fn live_meeting_draft_never_schedules_without_confirmation() {
+    let mut team = setup();
+    let engines = vec!["codex".into()];
+    let pm = team.bots[1].id.clone();
+    let name = team.bots[1].name.clone();
+    team.call(
+        &json!({"op":"start","call_id":"host","topic":"staff","members":[pm]}),
+        &engines,
+    )
+    .unwrap();
+    team.call(
+        &json!({"op":"plan","call_id":"host","client_id":"ask","text":"schedule PM","bot_id":pm}),
+        &engines,
+    )
+    .unwrap();
+    let a = claim(&mut team);
+    let turn = a.call.as_ref().unwrap();
+    assert!(!team.can_propose(&a));
+    assert!(team.prompt(&a, "").unwrap().contains("local_now"));
+    team.attempts.last_mut().unwrap().stop("done", "");
+    let mut response =
+        json!({"members":["unknown"],"topic":"release","repeat":"once","time":"2099-01-01T12:00"});
+    assert!(team.call_reply(&a, turn, &response.to_string()).is_err());
+    response["members"] = json!([name]);
+    team.call_reply(&a, turn, &response.to_string()).unwrap();
+    assert_eq!(team.calls.len(), 1);
+    let id = json!(team.calls[0].plan)["id"].clone();
+    let mut confirm = json!({"op":"start","plan_id":id,"call_id":"new","topic":"release","members":[pm],"at":"2099-01-01T12:00:00Z"});
+    team.call(&confirm, &engines).unwrap();
+    confirm["call_id"] = json!("duplicate");
+    assert!(team.call(&confirm, &engines).is_err());
+    assert_eq!(team.calls.len(), 2);
+}
+
+#[test]
+fn live_voice_is_a_single_fenced_exchange_without_a_worker_or_plan() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let bot = t.bots[1].clone();
+    t.call(
+        &json!({"op":"start","call_id":"live","members":[bot.id],"topic":"meeting"}),
+        &engines,
+    )
+    .unwrap();
+    let mut msg = json!({"op":"voice","call_id":"live","bot_id":bot.id,"client_id":"one","revision":bot.revision,
+        "offset":0,"text":"PM, what would you do?","reply":"Show a pending state."});
+    t.call(&msg, &engines).unwrap();
+    t.call(&msg, &engines).unwrap();
+    assert_eq!(t.calls[0].lines.len(), 2);
+    assert_eq!(t.calls[0].lines[1].name, bot.name);
+    assert!(t.attempts.is_empty() && t.calls[0].plan.is_none());
+    msg["client_id"] = json!("two");
+    assert!(t.call(&msg, &engines).is_err());
+    msg["offset"] = json!(2);
+    msg["bot_id"] = json!(t.bots[0].id);
+    assert!(t.call(&msg, &engines).is_err());
+    msg["bot_id"] = json!(bot.id);
+    msg["interrupted"] = json!(true);
+    t.call(&msg, &engines).unwrap();
+    assert!(t.calls[0].lines[3].interrupted);
+    t.call(&json!({"op":"end","call_id":"live"}), &engines)
+        .unwrap();
+    assert!(t.call(&msg, &engines).is_err());
+}
+
+#[test]
+fn room_handoff_requires_a_new_speaker_and_a_current_shared_question() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let a = t.bots[1].clone();
+    let b = t.bots[2].clone();
+    let late = t.bots[0].clone();
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[a.id,b.id],"topic":"standup"}),
+        &engines,
+    )
+    .unwrap();
+    t.call(
+        &json!({"op":"voice","call_id":"room","bot_id":a.id,"client_id":"q","revision":a.revision,
+        "offset":0,"text":"OWNERS_QUESTION","reply":"COLLEAGUE_REPLY"}),
+        &engines,
+    )
+    .unwrap();
+    t.call(
+        &json!({"op":"invite","call_id":"room","members":[late.id]}),
+        &engines,
+    )
+    .unwrap();
+    let handoff = |actor: &str, offset: usize| json!({"op":"respond","call_id":"room","offset":offset,"bot_id":actor,"client_id":format!("next-{actor}-{offset}")});
+    assert!(t.call(&handoff(&b.id, 1), &engines).is_err());
+    assert!(t.call(&handoff(&a.id, 2), &engines).is_err());
+    assert!(t.call(&handoff(&late.id, 2), &engines).is_err());
+    t.call(&handoff(&b.id, 2), &engines).unwrap();
+    let attempt = claim(&mut t);
+    let prompt = t.prompt(&attempt, "test").unwrap();
+    assert!(prompt.contains("OWNERS_QUESTION") && prompt.contains("COLLEAGUE_REPLY"));
+    assert!(!attempt.write && !t.can_propose(&attempt));
+    t.attempts.last_mut().unwrap().stop("done", "");
+    t.call_reply(&attempt, attempt.call.as_ref().unwrap(), "reply")
+        .unwrap();
+    assert!(t.call(&handoff(&b.id, 3), &engines).is_err());
+    t.call(&handoff(&a.id, 3), &engines).unwrap();
+    let followup = claim(&mut t);
+    assert_eq!(followup.bot_id, a.id);
+    assert!(t.prompt(&followup, "test").unwrap().contains("reply"));
+    assert!(!followup.write && !t.can_propose(&followup));
+    t.attempts.last_mut().unwrap().stop("done", "");
+    t.call_reply(&followup, followup.call.as_ref().unwrap(), "clarified")
+        .unwrap();
+    t.call(&voice_reply(&b, 4), &engines).unwrap();
+    assert!(t.call(&handoff(&a.id, 5), &engines).is_err());
+    assert_eq!(t.calls[0].lines.len(), 5);
+}
+
+fn voice_reply(bot: &Bot, offset: usize) -> Value {
+    json!({
+        "op":"voice_reply", "call_id":"room", "bot_id":bot.id, "client_id":new_id(),
+        "revision":bot.revision, "offset":offset, "reply":"Let’s verify the example."
+    })
+}
+
+#[test]
+fn secretary_and_peers_can_speak_without_creating_owner_messages_or_work() {
+    let mut t = new_project();
+    let engines = vec!["codex".into()];
+    let lead = t.bots[0].clone();
+    let secretary = t.bots[1].clone();
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[lead.id,secretary.id],"topic":"sync"}),
+        &engines,
+    )
+    .unwrap();
+    assert!(t.call(&voice_reply(&secretary, 0), &engines).is_err());
+    let first = json!({
+        "op":"voice", "call_id":"room", "client_id":"first", "offset":0,
+        "bot_id":secretary.id, "revision":secretary.revision, "text":"Which example?",
+        "reply":"What would you suggest?"
+    });
+    t.call(&first, &engines).unwrap();
+    let mut answer = voice_reply(&lead, 2);
+    answer["text"] = json!("not another owner question");
+    t.call(&answer, &engines).unwrap();
+    let mut followup = voice_reply(&secretary, 3);
+    followup["interrupted"] = json!(true);
+    t.call(&followup, &engines).unwrap();
+    for retry in [&first, &answer, &followup] {
+        t.call(retry, &engines).unwrap();
+    }
+    let lines = &t.calls[0].lines;
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines.iter().filter(|l| l.bot_id.is_none()).count(), 1);
+    assert_eq!(lines[0].text, "Which example?");
+    assert_eq!(lines[1].name, secretary.name);
+    assert_eq!(lines[2].name, lead.name);
+    assert_eq!(lines[2].voice_id.as_deref(), answer["client_id"].as_str());
+    assert_eq!(lines[3].voice_id.as_deref(), followup["client_id"].as_str());
+    assert!(lines[3].interrupted && lines[3].text.ends_with('…'));
+    assert!(t.call(&voice_reply(&lead, 4), &engines).is_err());
+    assert!(t.calls[0].plan.is_none() && t.calls.len() == 1);
+    assert!(t.attempts.is_empty() && t.goals.is_empty() && t.schedules.is_empty());
+    assert_eq!(t.messages.len(), 1); // Only the bootstrap greeting.
+}
+
+#[test]
+fn voice_reply_checks_the_room_and_the_speaker_before_appending() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let a = t.bots[0].clone();
+    let b = t.bots[1].clone();
+    let late = t.bots[2].clone();
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[a.id,b.id],"topic":"example"}),
+        &engines,
+    )
+    .unwrap();
+    t.call(
+        &json!({"op":"voice","call_id":"room","client_id":"q","offset":0,"bot_id":a.id,
+            "revision":a.revision,"text":"First question","reply":"What do you think?"}),
+        &engines,
+    )
+    .unwrap();
+    assert!(t.call(&voice_reply(&late, 2), &engines).is_err());
+    t.call(
+        &json!({"op":"invite","call_id":"room","members":[late.id]}),
+        &engines,
+    )
+    .unwrap();
+    assert!(t.call(&voice_reply(&late, 2), &engines).is_err());
+    assert!(t.call(&voice_reply(&a, 2), &engines).is_err());
+    let reply = voice_reply(&b, 2);
+    for (field, value) in [
+        ("client_id", json!(" ")),
+        ("revision", json!(b.revision + 1)),
+        ("offset", json!(1)),
+        ("reply", json!(" ")),
+        ("reply", json!("a".repeat(8001))),
+        ("interrupted", json!("false")),
+    ] {
+        let mut invalid = reply.clone();
+        invalid[field] = value;
+        assert!(t.call(&invalid, &engines).is_err(), "{field}");
+    }
+    assert!(t.call(&reply, &[]).is_err());
+    t.bots[1].paused = true;
+    assert!(t.call(&reply, &engines).is_err());
+    t.bots[1].paused = false;
+    t.bots[1].model = "explicit".into();
+    assert!(t.call(&reply, &engines).is_err());
+    t.bots[1].model.clear();
+    t.settings.enabled = false;
+    assert!(t.call(&reply, &engines).is_err());
+    t.settings.enabled = true;
+    t.call(
+        &json!({"op":"respond","call_id":"room","client_id":"worker","bot_id":b.id,"offset":2}),
+        &engines,
+    )
+    .unwrap();
+    assert!(t.call(&reply, &engines).is_err());
+    assert_eq!(t.calls[0].lines.len(), 2);
+    t.call(&json!({"op":"end","call_id":"room"}), &engines)
+        .unwrap();
+    assert!(t.call(&reply, &engines).is_err());
+}
+
+#[test]
+fn voice_round_allows_direct_followups_but_caps_each_member_and_the_whole_round() {
+    let mut t = setup();
+    let engines = vec!["codex".into()];
+    let [a, b, c, late] = [0, 1, 2, 3].map(|i| t.bots[i].clone());
+    t.call(
+        &json!({"op":"start","call_id":"room","members":[a.id,b.id,c.id],"topic":"sync"}),
+        &engines,
+    )
+    .unwrap();
+    let ask = |offset: usize| {
+        json!({"op":"voice","call_id":"room","client_id":new_id(),
+        "offset":offset,"bot_id":a.id,"revision":a.revision,"text":"Question","reply":"Your turn?"})
+    };
+    t.call(&ask(0), &engines).unwrap();
+    t.call(&voice_reply(&b, 2), &engines).unwrap();
+    t.call(&voice_reply(&a, 3), &engines).unwrap();
+    t.call(&voice_reply(&b, 4), &engines).unwrap();
+    assert!(t.call(&voice_reply(&a, 5), &engines).is_err()); // A already spoke twice.
+    t.call(
+        &json!({"op":"invite","call_id":"room","members":[late.id]}),
+        &engines,
+    )
+    .unwrap();
+    t.call(&voice_reply(&c, 5), &engines).unwrap();
+    assert!(t.call(&voice_reply(&late, 6), &engines).is_err());
+    t.call(&ask(6), &engines).unwrap();
+    for (offset, bot) in [(8, &b), (9, &c), (10, &a), (11, &late), (12, &b)] {
+        t.call(&voice_reply(bot, offset), &engines).unwrap();
+    }
+    assert!(t.call(&voice_reply(&c, 13), &engines).is_err()); // 4 members + 2 exchanges.
+    assert!(t.call(
+        &json!({"op":"respond","call_id":"room","client_id":"overflow","bot_id":late.id,"offset":13}),
+        &engines,
+    ).is_err());
+    assert_eq!(t.calls[0].lines.len(), 13);
 }

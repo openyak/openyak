@@ -5,9 +5,11 @@ import { pathToFileURL } from 'node:url'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { CoreClient, CoreError } from './core-client'
-import { loadLanguage, saveLanguage, t } from './locale'
+import { currentLanguage, loadLanguage, saveLanguage, t } from './locale'
 import { canPresentRequest, checkRendererMethod, HostRequests } from './host-requests'
+import { CodexLive } from './codex-live'
 import { TeamHost } from './team-host'
+import { teamNotifications } from './runtime/team-activity'
 import { exportGoalFile, goalWorkspace, loadGoalPreview } from './goal-file'
 import { goalPreviewScheme, showGoalPreview } from './goal-preview'
 import type { TeamSnapshot } from '../shared/team'
@@ -53,7 +55,7 @@ const browserHost = new BrowserHost(
 // Allows isolated desktop integration tests without touching the user's Chats.
 if (process.env.OPENYAK_DATA_DIR) app.setPath('userData', path.resolve(process.env.OPENYAK_DATA_DIR))
 else if (app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'OpenYak Alpha'))
-const language = loadLanguage(app.getPath('userData'))
+loadLanguage(app.getPath('userData'))
 
 protocol.registerSchemesAsPrivileged([artifactScheme(), projectFileScheme(), goalPreviewScheme()])
 
@@ -106,6 +108,17 @@ function handleDesktop(channel: string, listener: Parameters<typeof ipcMain.hand
   })
 }
 
+const codexLive = new CodexLive()
+handleDesktop('codex-live:start', (event, id, sdp, room) => {
+  return codexLive.start(id, sdp, data => {
+    if (!event.sender.isDestroyed() && appDocument(event.sender.getURL())) event.sender.send('codex-live:event', data)
+  }, room)
+})
+ipcMain.on('codex-live:stop', (event, id) => { if (trustedSender(event)) codexLive.stop(id) })
+handleDesktop('codex-live:read', (_event, id, text) => codexLive.read(id, text))
+handleDesktop('codex-live:prompt', (_event, id, text) => codexLive.prompt(id, text))
+app.on('before-quit', () => codexLive.stop())
+
 const requests = new HostRequests((kind, key, params) => {
   win?.webContents.send('core:' + kind + '-request', { key, params })
 })
@@ -135,7 +148,11 @@ const teamHost = new TeamHost(app.getPath('userData'),
   })
 
 handleDesktop('team:host', () => teamHost.state)
-handleDesktop('settings:language', (_event, choice) => saveLanguage(app.getPath('userData'), choice))
+handleDesktop('settings:language', (_event, choice) =>
+  saveLanguage(app.getPath('userData'), choice, async language => {
+    if (core) await core.request('team.language', { language })
+  }),
+)
 handleDesktop('team:set-host', (_event, patch) => teamHost.set(patch))
 async function goalFiles(projectId: unknown, goalId: unknown) {
   if (!core || typeof projectId !== 'string' || typeof goalId !== 'string') throw new Error('Invalid goal')
@@ -163,22 +180,27 @@ handleDesktop('team:export', async (_event, projectId, goalId, relative) =>
 )
 
 // Never display private prompts, answers, paths or approval details on a lock screen.
-const notices: Record<string, string> = {
-  decision: t('Your team needs a decision.', '团队有一项决定需要你处理。'),
-  delivered: t('Your team has delivered a goal.', '团队已交付一项目标。'),
-  failed: t('Work has stopped. Check project progress.', '团队遇到了问题，请查看项目进度。'),
-  digest: t('Your project update is ready.', '新的项目简报已就绪。'),
-  request: t('An action needs your approval.', '有一项操作正在等待你的确认。'),
+function notices(): Record<string, string> {
+  return {
+    call: t('Incoming team call.', '团队会议来电。'),
+    decision: t('Your team needs a decision.', '团队有一项决定需要你处理。'),
+    delivered: t('Your team has delivered a goal.', '团队已交付一项目标。'),
+    failed: t('Work has stopped. Check project progress.', '团队遇到了问题，请查看项目进度。'),
+    digest: t('Your project update is ready.', '新的项目简报已就绪。'),
+    request: t('An action needs your approval.', '有一项操作正在等待你的确认。'),
+  }
 }
 const lastNotice = new Map<string, number>()
 function notify(kind: string, projectId?: string, seq?: number) {
-  if (shuttingDown || !teamHost.state.notifications || win?.isFocused() || !Object.hasOwn(notices, kind)) return
+  if (shuttingDown || !teamHost.state.notifications || win?.isFocused()) return
+  const labels = notices()
+  if (!Object.hasOwn(labels, kind)) return
   if (projectId && seq !== undefined) {
     if ((lastNotice.get(projectId) ?? -1) >= seq) return
     lastNotice.set(projectId, seq)
   }
   if (!Notification.isSupported()) return
-  const notification = new Notification({ title: 'OpenYak', body: notices[kind], silent: true })
+  const notification = new Notification({ title: 'OpenYak', body: labels[kind], silent: kind !== 'call' })
   notification.on('click', () => { if (!shuttingDown) showWindow() })
   notification.show()
 }
@@ -265,16 +287,19 @@ function startCore(): CoreClient {
     }]),
   )
   const client = new CoreClient(binary, args, {
-    ...process.env, OPENYAK_LANGUAGE: language, OPENYAK_DESKTOP_RUNTIMES: JSON.stringify(runtimes),
+    ...process.env, OPENYAK_LANGUAGE: currentLanguage(), OPENYAK_DESKTOP_RUNTIMES: JSON.stringify(runtimes),
   })
+  const desktopNotification = teamNotifications()
   client.on('notification', (method: string, params: unknown) => {
     if (method === 'runtime.request.closed') requests.cancel((params as { request_id: string }).request_id)
     if (method === 'team.changed') {
       const change = params as { kind?: string; project_id: string; seq: number }
       if (change.kind) notify(change.kind, change.project_id, change.seq)
     }
-    grantFromCoreNotification(method, params)
-    win?.webContents.send('core:notification', { method, params })
+    const event = desktopNotification(method, params)
+    if (!event) return
+    grantFromCoreNotification(event.method, event.params)
+    win?.webContents.send('core:notification', event)
   })
 
   client.on('request', (id: number | string, method: string, params: unknown) => {
@@ -323,7 +348,7 @@ function createWindow(): void {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
-      additionalArguments: ['--openyak-language=' + language],
+      additionalArguments: ['--openyak-language=' + currentLanguage()],
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -346,11 +371,38 @@ function createWindow(): void {
     if (!appDocument(event.url)) event.preventDefault()
   })
   win.webContents.on('did-start-navigation', event => {
-    if (event.isMainFrame && !event.isSameDocument) requests.detach()
+    if (event.isMainFrame && !event.isSameDocument) {
+      requests.detach()
+      codexLive.stop()
+    }
   })
+  // On macOS a fully covered window also emits hide. Switching to a
+  // document during a call must not disconnect every participant.
+  const roomWindow = win
+  let visibilityCheck: NodeJS.Timeout | undefined
+  const clearVisibilityCheck = () => {
+    clearInterval(visibilityCheck)
+    visibilityCheck = undefined
+  }
+  const checkVisibility = () => {
+    if (!codexLive.active || roomWindow.isDestroyed()) return clearVisibilityCheck()
+    if (process.platform !== 'darwin' || !roomWindow.isVisible() || roomWindow.isMinimized() || app.isHidden()) {
+      clearVisibilityCheck()
+      codexLive.stop()
+      return
+    }
+    // Explicitly hiding an already occluded window may not emit hide again.
+    visibilityCheck ??= setInterval(checkVisibility, 200).unref()
+  }
+  win.on('hide', checkVisibility)
+  win.on('minimize', () => codexLive.stop())
+  win.on('show', clearVisibilityCheck)
+  win.on('closed', clearVisibilityCheck)
+  win.webContents.on('destroyed', () => codexLive.stop())
   win.on('close', event => {
     if (!shuttingDown && teamHost.state.background && desktopShell) {
       event.preventDefault()
+      codexLive.stop()
       win?.hide()
     }
   })
@@ -360,6 +412,7 @@ function createWindow(): void {
     void browserHost.unwatchAll()
   })
   win.webContents.on('render-process-gone', () => {
+    codexLive.stop()
     requests.detach()
     void browserHost.unwatchAll()
   })

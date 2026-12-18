@@ -1030,6 +1030,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "regex-automata",
  "rusqlite",
  "serde",
  "serde_json",

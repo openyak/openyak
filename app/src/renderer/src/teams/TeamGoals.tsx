@@ -1,11 +1,13 @@
-import { t } from '../locale'
-import { useState, type FormEvent } from 'react'
+import { localizedTable, t } from '../locale'
+import { useRef, useState, type FormEvent } from 'react'
+import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft'
+import { ChecksIcon } from '@phosphor-icons/react/dist/csr/Checks'
 import type { Goal, TeamAttempt, TeamDecision } from '../../../shared/team'
 import type { Message } from '../../../shared/protocol'
 import { PermissionCard } from '../PermissionCard'
 import { ElicitationCard } from '../ElicitationCard'
 import { IconChat, IconCheck, IconChevronRight, IconFolder, IconRetry } from '../icons'
-import { BotOptions, Priority, Status, Picker } from './common'
+import { Avatar, BotOptions, Priority, Status, Picker } from './common'
 import { Report } from './Report'
 import { Delivery, DeliveryResult, Origin } from './Delivery'
 import { Proposal } from './Proposal'
@@ -21,11 +23,13 @@ import {
   priorityNames,
   sortGoals,
   stamp,
+  workActivity,
   workStatus,
   type PortfolioProject,
   type RuntimeRequests,
   type Session,
 } from './model'
+import './goals.css'
 
 export function RuntimeInbox({ session, goalId }: { session: Session; goalId?: string }) {
   const { data, runtime } = session
@@ -70,10 +74,16 @@ export function RuntimeInbox({ session, goalId }: { session: Session; goalId?: s
   )
 }
 
-export function Decision({ session, decision }: { session: Session; decision: TeamDecision }) {
+export function Decision({ session, decision, surface }: {
+  session: Session
+  decision: TeamDecision
+  surface?: 'goal' | 'inbox'
+}) {
   const { data, busy, mutate, navigate } = session
   const goal = data.goals.find((item) => item.id === decision.goal_id)
   const [answer, setAnswer] = useState('')
+  const [custom, setCustom] = useState(false)
+  const customButton = useRef<HTMLButtonElement>(null)
   const resolve = (text: string) => {
     if (text.trim() && !busy)
       void mutate('decision.resolve', { decision_id: decision.id, answer: text.trim() })
@@ -91,32 +101,44 @@ export function Decision({ session, decision }: { session: Session; decision: Te
     )
   }
   const suspended = ['paused', 'failed'].includes(goal.status)
+  const owner = botName(data, goal.owner_id)
+  const author = botName(data, decision.bot_id)
+  const canChoose = decision.options.length > 0
   return (
-    <section className="tm-box tm-choice">
-      <div className="tm-row">
-        <span className="tm-badge pending">{t('Your decision needed', '待你决定')}</span>
-        <button className="tm-link tm-name" onClick={() => navigate('goal', goal.id)}>
-          {goalHeading(goal)}
-        </button>
-      </div>
-      <div className="tm-sub">
-        {t(`Owner · ${botName(data, goal.owner_id)} · Asked by ${botName(data, decision.bot_id)}`, `${botName(data, goal.owner_id)}负责 · ${botName(data, decision.bot_id)}提出`)}
-      </div>
+    <section className="tm-choice" aria-label={t('Your decision needed', '待你决定')}>
+      {surface !== 'goal' && (
+        <div className="tm-row tm-choice-context">
+          {surface !== 'inbox' && <span className="tm-badge pending">{t('Your decision needed', '待你决定')}</span>}
+          <button className="tm-link tm-name" onClick={() => navigate('goal', goal.id)}>
+            <span className="tm-name">{goalHeading(goal)}</span><IconChevronRight size={13} />
+          </button>
+        </div>
+      )}
       <p className="tm-text">{decision.question}</p>
-      {suspended ? (
+      <div className="tm-sub tm-decision-author">
+        {t(`Asked by ${author}`, `${author}提出`)}
+        {surface !== 'goal' && goal.owner_id !== decision.bot_id && t(` · Owner · ${owner}`, ` · ${owner}负责`)}
+      </div>
+      {suspended && surface === 'goal' ? (
+        <span className="tm-sub">{t('Resume the goal to answer.', '恢复目标后即可答复。')}</span>
+      ) : suspended ? (
         <button className="tm-action" onClick={() => navigate('goal', goal.id)}>
           {t('Review and resume this goal first', '先检查并恢复目标')}
         </button>
       ) : (
         <>
-          <div className="tm-actions">
+          {canChoose && <div className="tm-actions">
             {decision.options.map((item, i) => (
               <button key={i} className="tm-action" disabled={busy} onClick={() => resolve(item)}>
                 {item}
               </button>
             ))}
-          </div>
-          <form
+            <button className="tm-link" ref={customButton} aria-expanded={custom}
+              onClick={() => setCustom(!custom)}>
+              {custom ? t('Hide reply', '收起答复') : t('Other answer', '自定义答复')}
+            </button>
+          </div>}
+          {(!canChoose || custom) && <form
             className="tm-form tm-answer"
             onSubmit={(event) => {
               event.preventDefault()
@@ -124,6 +146,14 @@ export function Decision({ session, decision }: { session: Session; decision: Te
             }}
           >
             <input
+              autoFocus={custom}
+              onKeyDown={(event) => {
+                if (!custom || event.key !== 'Escape' || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                event.stopPropagation()
+                setCustom(false)
+                customButton.current?.focus()
+              }}
               aria-label={t('My decision', '我的决定')}
               placeholder={t('Enter a decision or add constraints', '输入决定或补充限制')}
               maxLength={16000}
@@ -134,7 +164,7 @@ export function Decision({ session, decision }: { session: Session; decision: Te
             <button className="tm-action primary" disabled={busy || !answer.trim()}>
               {t('Reply', '答复')}
             </button>
-          </form>
+          </form>}
         </>
       )}
     </section>
@@ -151,25 +181,35 @@ export function Inbox({ session }: { session: Session }) {
   const proposals = data.proposals.filter((p) => !pastProposals.has(p.id))
   const history = data.decisions.filter((d) => pastDecisions.has(d.id) && d.status === 'answered')
   const applied = data.proposals.filter((p) => pastProposals.has(p.id) && p.status === 'applied')
+  const pending = pendingCount(data)
+  const requests = runtime.permissions.length + runtime.elicitations.length
   return (
-    <div className="tm-page">
-      {!!(runtime.permissions.length + runtime.elicitations.length) && (
-        <>
-          <h2>{t('Permissions and input', '等待授权或输入')}</h2>
+    <div className="tm-page tm-goal-page tm-inbox">
+      <header className="tm-goal-heading">
+        <h1>{t('Decisions', '项目决定')}</h1>
+        {!!pending && <span>{t(`${pending} pending`, `${pending} 项待决定`)}</span>}
+      </header>
+      {!!requests && (
+        <section className="tm-inbox-requests">
+          <h3>{t('Permissions and input', '等待授权或输入')}</h3>
           <p className="tm-sub">{t('Check the requested action. Permissions apply only to this run and are separate from project decisions.', '请核对实际操作。权限请求仅适用于当前执行，和项目决定分开处理。')}</p>
           <RuntimeInbox session={session} />
-        </>
+        </section>
       )}
-      <h2>{t('Decisions', '项目决定')}</h2>
-      {!decisions.length && !proposals.length && <p className="tm-sub">{t('No decisions needed right now.', '目前没有需要你拍板的问题。')}</p>}
+      {!requests && !decisions.length && !proposals.length && (
+        <div className="tm-inbox-empty" role="status">
+          <ChecksIcon size={26} aria-hidden="true" />
+          <p>{t('No decisions needed right now.', '暂无待决定事项')}</p>
+        </div>
+      )}
       {decisions.map((d) => (
-        <Decision session={session} key={d.id} decision={d} />
+        <Decision session={session} key={d.id} decision={d} surface="inbox" />
       ))}
       {proposals.map((p) => (
         <Proposal key={p.id} session={session} proposal={p} inbox />
       ))}
       {!!(history.length + applied.length) && (
-        <details className="tm-details">
+        <details className="tm-details tm-decision-history">
           <summary>{t('Past decisions', '过往决定')} · {history.length + applied.length}</summary>
           {applied.reverse().map((p) => (
             <Proposal key={p.id} session={session} proposal={p} inbox />
@@ -308,7 +348,7 @@ export function GoalControls({ session, goal, recoveryOnly }: {
 }
 
 function submission(version: number) {
-  return t(`Submission ${version}`, `第 ${version} 次提交`)
+  return t(`Version ${version}`, `第 ${version} 版`)
 }
 
 function reviewBy(name: string, accepted: boolean, compact = false) {
@@ -330,15 +370,29 @@ export function Progress({
   const { data } = session
   const work = data.work.filter((item) => item.goal_id === goal.id && item.status !== 'cancelled')
   const done = work.filter((item) => item.status === 'accepted').length
+  const recent = workActivity(data, goal).slice(compact ? -4 : -8)
   if (!work.length) return null
   return (
     <div className="tm-progress">
       <div className="tm-row">
         <b>{t('Progress', '工作进展')}</b>
-        <small>
+        {work.length > 1 && <small>
           {done} / {work.length} {t('complete', '已完成')}
-        </small>
+        </small>}
       </div>
+      {work.length > 1 && done < work.length && <progress className="tm-goal-meter" value={done} max={work.length} aria-label={t('Progress', '工作进展')} />}
+      {!!recent.length && (
+        <ul className="tm-recent" aria-label={t('Recent work', '最近动态')}>
+          {recent.map(({ taskId, at, phase }, i) => (
+            <li key={JSON.stringify([taskId, at, phase, i])}>
+              <time dateTime={new Date(at).toISOString()}>
+                {new Date(at).toLocaleTimeString([], { hour12: false })}
+              </time>
+              <span>{phase}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <ol>
         {work.map((item) => (
           <li key={item.id}>
@@ -363,11 +417,11 @@ export function Progress({
               )}
               {!compact && (
                 <>
-                  <p className="tm-sub">
+                  {(item.version > 1 || item.reviewer_id || item.rework > 0) && <p className="tm-sub">
                     {submission(item.version)}
                     {item.reviewer_id && ' · ' + reviewBy(botName(data, item.reviewer_id), item.status === 'accepted')}
                     {item.rework > 0 && t(` · ${item.rework} revision request${item.rework === 1 ? '' : 's'}`, ` · 已退回 ${item.rework} 次`)}
-                  </p>
+                  </p>}
                   {item.review_note && (item.parent_id || item.status !== 'accepted') && (
                     <div className="tm-review">
                       <small>{item.status === 'accepted' ? t('Review notes', '复核意见') : t('Last revision request', '上次退回原因')}</small>
@@ -408,8 +462,8 @@ export function Progress({
   )
 }
 
-const attemptKind = { dialog: t('Chat', '咨询'), work: t('Work', '执行'), review: t('Review', '复核'), ask: t('Consultation', '协作提问') }
-const attemptState = { queued: t('Queued', '排队'), running: t('Running', '执行中'), failed: t('Failed', '失败'), done: t('Finished', '结束'), cancelled: t('Canceled', '取消') }
+const attemptKind = localizedTable(() => ({ dialog: t('Chat', '咨询'), work: t('Work', '执行'), review: t('Review', '复核'), ask: t('Consultation', '协作提问') }))
+const attemptState = localizedTable(() => ({ queued: t('Queued', '排队'), running: t('Running', '执行中'), failed: t('Failed', '失败'), done: t('Finished', '结束'), cancelled: t('Canceled', '取消') }))
 
 function Diagnostic({ session, attempt }: { session: Session; attempt: TeamAttempt }) {
   const [messages, setMessages] = useState<Message[] | null>(null)
@@ -443,7 +497,7 @@ function Diagnostic({ session, attempt }: { session: Session; attempt: TeamAttem
   )
 }
 
-const eventLabels: Record<string, string> = {
+const eventLabels: Record<string, string> = localizedTable(() => ({
   created: t('Goal received', '接收目标'),
   assigned: t('Assigned', '派发'),
   delegate: t('Delegated', '分工'),
@@ -464,12 +518,22 @@ const eventLabels: Record<string, string> = {
   delivered: t('Delivered', '交付'),
   deliver: t('Delivery requested', '申请交付'),
   started: t('Started', '开始执行'),
-}
+}))
 
-function ownerAndTime(data: Session['data'], goal: Goal) {
+function GoalOwner({ data, goal, chat }: { data: Session['data']; goal: Goal; chat?: () => void }) {
+  const bot = data.bots.find((b) => b.id === goal.owner_id)
   const owner = botName(data, goal.owner_id)
   const time = stamp(goal.updated_at)
-  return t(`Owned by ${owner} · Updated ${time}`, `${owner}负责 · ${time} 更新`)
+  const label = <>{bot && <Avatar bot={bot} />}{t(`Owned by ${owner}`, `${owner}负责`)}</>
+  return <span className="tm-goal-owner">
+    {chat && bot && !bot.archived ? (
+      <button className="tm-link tm-owner-chat" title={t('Ask owner', '问负责人')}
+        aria-label={t(`Owned by ${owner} · Ask owner`, `${owner}负责 · 问负责人`)} onClick={chat}>
+        {label}<IconChat size={14} />
+      </button>
+    ) : label}
+    <time dateTime={goal.updated_at}>{t(`Updated ${time}`, `${time} 更新`)}</time>
+  </span>
 }
 
 export function GoalDetail({ session, goalId }: { session: Session; goalId?: string }) {
@@ -486,17 +550,19 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
   const decisions = data.decisions.filter((d) => d.goal_id === goal.id && d.status === 'open')
   const attempts = data.attempts.filter((a) => a.goal_id === goal.id)
   const events = data.events.filter((e) => e.goal_id === goal.id)
+  const showOwnerChat = data.bots.some((b) => !b.archived && b.id === goal.owner_id)
   return (
-    <div className="tm-page">
-      <div className="tm-row">
+    <div className="tm-page tm-goal-page tm-goal-detail">
+      <div className="tm-row tm-goal-back">
         <button className="tm-link" onClick={() => navigate('overview')}>
+          <CaretLeftIcon size={14} />
           {t('Back to overview', '返回项目概览')}
         </button>
         <Status goal={goal} pending={!!decisions.length} />
       </div>
-      <h2>{goalHeading(goal)}</h2>
-      <p className="tm-sub">
-        {ownerAndTime(data, goal)}
+      <header className="tm-goal-heading"><h2>{goalHeading(goal)}</h2></header>
+      <p className="tm-sub tm-goal-meta">
+        <GoalOwner data={data} goal={goal} />
         {goal.priority !== 1 && ` · ${priorityNames[goal.priority]}${t(' priority', '优先级')}`}
         {goal.version > 1 && t(` · Requirements v${goal.version}`, ` · 第 ${goal.version} 版要求`)}
         {goal.read_only && t(' · Read-only', ' · 只读')}
@@ -515,18 +581,18 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
       )}
       <RuntimeInbox session={session} goalId={goal.id} />
       {decisions.map((d) => (
-        <Decision key={d.id} decision={d} session={session} />
+        <Decision key={d.id} decision={d} session={session} surface="goal" />
       ))}
-      <div className="tm-actions">
-        {data.bots.some((b) => !b.archived && b.id === goal.owner_id) && (
-          <button className="tm-action primary" onClick={() => navigate('chat', goal.owner_id, goal.id)}>
+      {(showOwnerChat || goal.workspace) && <div className="tm-actions tm-goal-links">
+        {showOwnerChat && (
+          <button className="tm-link" onClick={() => navigate('chat', goal.owner_id, goal.id)}>
             <IconChat />
             {t('Chat with owner', '找负责人对话')}
           </button>
         )}
         {goal.workspace && (
           <button
-            className="tm-action"
+            className="tm-link"
             onClick={() =>
               void window.openyak.showGoalWorkspace(data.project_id, goal.id).catch(session.report)
             }
@@ -535,11 +601,11 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
             {t('Open working folder', '查看工作目录')}
           </button>
         )}
-      </div>
+      </div>}
       <GoalControls key={goal.version} session={session} goal={goal} />
       {goal.objective !== goalHeading(goal) && (
         <details className="tm-details">
-          <summary>{t('Original goal and acceptance criteria', '原始目标与验收要求')}</summary>
+          <summary>{t('What we agreed on', '确认过的计划')}</summary>
           <p className="tm-text">{goal.objective}</p>
         </details>
       )}
@@ -557,7 +623,7 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
         ))}
       </details>
       <details className="tm-details">
-        <summary>{t(`Runs and usage · ${goal.turns} run${goal.turns === 1 ? '' : 's'}`, `运行与用量 · 已调用 ${goal.turns} 次`)}</summary>
+        <summary>{t('Technical details and usage', '技术详情与用量')}</summary>
         {attempts.map((attempt) => (
           <Diagnostic key={attempt.id} session={session} attempt={attempt} />
         ))}
@@ -566,7 +632,7 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
   )
 }
 
-function ProjectBrief({ session }: { session: Session }) {
+function ProjectBrief({ session, nested }: { session: Session; nested?: boolean }) {
   const { data, busy, mutate } = session
   const [draft, edit] = useState<{ value: string; revision: number } | null>(null)
   if (!data.project_brief && !draft) return null
@@ -580,7 +646,7 @@ function ProjectBrief({ session }: { session: Session }) {
   return (
     <section className="tm-box tm-project-brief" aria-label={t('Project brief', '项目档案')}>
       <div className="tm-row">
-        <h3>{t('Project brief', '项目档案')}</h3>
+        <h3 className={nested ? 'sr-only' : undefined}>{t('Project brief', '项目档案')}</h3>
         {!draft && (
           <button
             className="tm-link"
@@ -619,8 +685,7 @@ function ProjectBrief({ session }: { session: Session }) {
 }
 
 export function Overview({ session, name, showBrief }: { session: Session; name: string; showBrief?: boolean }) {
-  const { data, navigate, runtime } = session
-  const pending = pendingCount(data) + runtime.permissions.length + runtime.elicitations.length
+  const { data, navigate } = session
   const waiting = new Set(data.decisions.filter((d) => d.status === 'open').map((d) => d.goal_id))
   const urgency = (g: Goal) => waiting.has(g.id) ? 2 : ['failed', 'paused'].includes(g.status) ? 1 : 0
   const goals = sortGoals(data.goals).sort((a, b) => urgency(b) - urgency(a))
@@ -630,66 +695,56 @@ export function Overview({ session, name, showBrief }: { session: Session; name:
     data.bots.find((b) => b.id === data.settings.default_bot_id && !b.archived && !b.paused) ??
     data.bots.find((b) => !b.archived && !b.paused)
   return (
-    <div className="tm-page tm-overview">
-      <div className="tm-row">
-        <h2>{name}</h2>
-        {contact && (
+    <div className="tm-page tm-goal-page tm-overview">
+      <header className="tm-overview-heading">
+        <div>
+          <h2>{name}</h2>
+          <p>{goals.length
+            ? t(`${open} active goal${open === 1 ? '' : 's'} · ${delivered} delivered`, `${open} 个在办目标 · ${delivered} 个已交付`)
+            : t('No goals yet', '暂无目标')}</p>
+        </div>
+        {!goals.length && contact && (
           <button className="tm-action primary" onClick={() => navigate('chat', contact.id)}>
-            <IconChat />{t(`Chat with ${contact.name}`, `找${contact.name}对话`)}
+            <IconChat size={16} />{t(`Chat with ${contact.name}`, `找${contact.name}对话`)}
           </button>
         )}
-      </div>
-      <p className="tm-sub">
-        {goals.length || pending
-          ? t(`${open} active goal${open === 1 ? '' : 's'} · ${delivered} delivered`, `${open} 个在办目标 · ${delivered} 个已交付`)
-          : data.project_brief ? t('Project brief confirmed. No active goals yet.', '项目方向已确认，还没有在办目标。') : t('Talk to your project lead about an improvement or assign a goal.', '和负责人聊聊想改进的地方，也可以直接交办目标。')}
-        {!!pending && (
-          <button className="tm-action amber" onClick={() => navigate('inbox')}>
-            {t(`${pending} decision${pending === 1 ? '' : 's'} pending`, `${pending} 项待决定`)}<IconChevronRight size={14} />
-          </button>
-        )}
-      </p>
+      </header>
       {data.project_brief && goals.length ? (
         <details className="tm-details" open={showBrief}>
           <summary>{t('Project brief', '项目档案')}</summary>
-          <ProjectBrief session={session} />
+          <ProjectBrief session={session} nested />
         </details>
       ) : <ProjectBrief session={session} />}
       {goals.map((g) => {
         const review = reviewFor(data, g)
         const work = data.work.filter((w) => w.goal_id === g.id && w.status !== 'cancelled')
+        const done = work.filter((w) => w.status === 'accepted').length
+        const summary = goalSummary(data, g)
+        const title = goalHeading(g)
         return (
-          <article key={g.id} className="tm-box">
+          <article key={g.id} className="tm-goal-row">
             <div className="tm-row">
-              <button className="tm-title" onClick={() => navigate('goal', g.id)}>
-                {goalHeading(g)}
+              <button className="tm-title" title={t('View details', '查看详情')} onClick={() => navigate('goal', g.id)}>
+                {title}
+                <IconChevronRight size={15} />
               </button>
-              <Status
-                goal={g}
-                pending={waiting.has(g.id)}
-              />
+              <Status goal={g} pending={waiting.has(g.id)} />
             </div>
-            <p className="tm-sub">
-              {ownerAndTime(data, g)}
-              {!!work.length &&
-                ` · ${work.filter((w) => w.status === 'accepted').length} / ${work.length} ${t('complete', '已完成')}`}
-            </p>
-            <p className="tm-cut">{goalSummary(data, g)}</p>
+            {summary && summary !== title && <p className="tm-cut">{summary}</p>}
             {g.status === 'delivered' && (
-              <p className="tm-cut tm-review">
-                <span className={review ? 'tm-reviewed' : 'tm-sub'}>{reviewLabel(data, g)}</span>
+              <p className="tm-cut tm-sub">
+                {reviewLabel(data, g)}
                 {review?.review_note && ` · ${reviewExcerpt(review.review_note)}`}
               </p>
             )}
-            <div className="tm-actions">
-              <button className="tm-link" onClick={() => navigate('goal', g.id)}>
-                {t('View details', '查看详情')}
-                <IconChevronRight />
-              </button>
-              {data.bots.some((b) => !b.archived && b.id === g.owner_id) && (
-                <button className="tm-link" onClick={() => navigate('chat', g.owner_id, g.id)}>
-                  {t('Ask owner', '问负责人')}
-                </button>
+            <div className="tm-sub tm-goal-meta">
+              <GoalOwner data={data} goal={g} chat={() => navigate('chat', g.owner_id, g.id)} />
+              {!!work.length && (
+                <span className="tm-work-count">
+                  {done === work.length ? <ChecksIcon size={16} aria-hidden="true" /> :
+                    <progress className="tm-goal-meter" value={done} max={work.length} aria-hidden="true" />}
+                  {done} / {work.length} {t('complete', '已完成')}
+                </span>
               )}
             </div>
           </article>
@@ -711,9 +766,11 @@ export function Portfolio({
   requests: RuntimeRequests
 }) {
   return (
-    <div className="tm-page">
-      <h2>{t('All projects', '全部项目')}</h2>
-      <p className="tm-sub">{t('Each project has its own team, folder, and memory. Open a project to see details and respond to requests.', '各项目的成员、工作目录和记忆独立。切换项目后可查看详情和答复请求。')}</p>
+    <div className="tm-page tm-goal-page tm-portfolio">
+      <header className="tm-goal-heading">
+        <h1>{t('All projects', '全部项目')}</h1>
+        <span>{projects.length}</span>
+      </header>
       {projects.map((p) => {
         const runtime = [...requests.permissions, ...requests.elicitations].filter(
           (r) => r.request.project_id === p.project_id,
@@ -722,36 +779,28 @@ export function Portfolio({
         const members = p.bots.filter((b) => !b.archived).length
         const active = p.goals.filter(openGoal).length
         return (
-          <article key={p.project_id} className="tm-box">
-            <div className="tm-row">
-              <button className="tm-title" onClick={() => select(p.project_id)}>
-                {p.name}
-              </button>
-              {pending > 0 ? (
-                <span className="tm-badge pending">{pending} {t('pending', '项待处理')}</span>
-              ) : (
-                projectId === p.project_id && <span className="tm-badge">{t('Current project', '当前项目')}</span>
-              )}
-            </div>
-            <p className="tm-sub">
-              {t(
-                `${members} Bot${members === 1 ? '' : 's'} · ${active} active goal${active === 1 ? '' : 's'}`,
-                `${members} 位成员 · ${active} 个在办目标`,
-              )}
-            </p>
-            {sortGoals(p.goals)
-              .slice(0, 3)
-              .map((g) => (
-                <div key={g.id} className="tm-row tm-event">
+          <button className="tm-project-entry" key={p.project_id} aria-label={p.name}
+            aria-current={projectId === p.project_id ? 'page' : undefined} onClick={() => select(p.project_id)}>
+            <IconFolder size={20} />
+            <span className="tm-project-copy">
+              <span className="tm-row">
+                <strong>{p.name}</strong>
+                {!!pending && <span className="tm-badge pending">{pending} {t('pending', '项待处理')}</span>}
+              </span>
+              <span className="tm-sub">
+                {projectId === p.project_id && t('Current project · ', '当前项目 · ')}
+                {t(`${members} member${members === 1 ? '' : 's'} · ${active} active goal${active === 1 ? '' : 's'}`,
+                  `${members} 位成员 · ${active} 个在办目标`)}
+              </span>
+              {sortGoals(p.goals).slice(0, 3).map((g) => (
+                <span key={g.id} className="tm-row tm-project-goal">
                   <span className="tm-name">{goalHeading(g)}</span>
                   <Status goal={g} />
-                </div>
+                </span>
               ))}
-            <button className="tm-link" onClick={() => select(p.project_id)}>
-              {t('Open project', '打开项目')}
-              <IconChevronRight />
-            </button>
-          </article>
+            </span>
+            <IconChevronRight size={16} />
+          </button>
         )
       })}
     </div>

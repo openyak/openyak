@@ -13,6 +13,7 @@ const text = new Set([
 export function goalPreviewType(relativePath: string): string | undefined {
   const extension = /\.([a-z0-9]+)$/i.exec(relativePath)?.[1].toLowerCase()
   if (!extension) return
+  if (extension === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   if (extension === 'html' || extension === 'htm') return 'text/html; charset=utf-8'
   if (text.has(extension)) return 'text/plain; charset=utf-8'
   return images.get(extension)

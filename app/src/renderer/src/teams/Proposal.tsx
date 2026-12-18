@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { t, isEnglish } from '../locale'
+import { localizedTable, t, isEnglish } from '../locale'
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots'
 import { NoteIcon } from '@phosphor-icons/react/dist/csr/Note'
 import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure'
 import { TargetIcon } from '@phosphor-icons/react/dist/csr/Target'
 import type { MemberChange, TeamProposal, TeamSnapshot } from '../../../shared/team'
 import { IconCheck, IconChevronRight } from '../icons'
+import { Avatar } from './common'
 import { botName, goalHeading, scheduleTime, stamp, type Session } from './model'
 import { Report } from './Report'
 import './proposal.css'
@@ -30,13 +31,12 @@ function MemberEdit({ data, changes, change }: { data: TeamSnapshot; changes: Me
           </>
         )}
         <strong>{name} · {role}</strong>
+        {manager && !previous && <span>{t(`Reports to ${manager}`, `向${manager}汇报`)}</span>}
       </div>
-      {manager && (
+      {manager && previous && (
         <div className="tm-sub">
-          {previous
-            ? t(`Manager changes from ${botName(data, previous.manager_id)} to ${manager}`,
-                `直属上级由${botName(data, previous.manager_id)}改为${manager}`)
-            : t(`Reports to ${manager}`, `向${manager}汇报`)}
+          {t(`Manager changes from ${botName(data, previous.manager_id)} to ${manager}`,
+                `直属上级由${botName(data, previous.manager_id)}改为${manager}`)}
         </div>
       )}
       {change.brief && <p className="tm-text">{change.brief}</p>}
@@ -57,20 +57,20 @@ interface Props {
   onAssigned?: (goalId: string) => void
 }
 
-const scheduleActions = {
+const scheduleActions = localizedTable(() => ({
   create: { action: t('Schedule', '安排'), done: t('Scheduled', '已安排'), confirm: t('Confirm schedule', '确认安排') },
   update: { action: t('Update', '修改'), done: t('Updated', '已修改'), confirm: t('Confirm update', '确认修改') },
   pause: { action: t('Pause', '暂停'), done: t('Paused', '已暂停'), confirm: t('Confirm pause', '确认暂停') },
   resume: { action: t('Resume', '恢复'), done: t('Resumed', '已恢复'), confirm: t('Confirm restart', '确认恢复') },
   cancel: { action: t('Cancel', '取消'), done: t('Canceled', '已取消'), confirm: t('Confirm cancellation', '确认取消') },
-}
+}))
 
-const changes = {
+const changes = localizedTable(() => ({
   update: t('Change requirements', '调整要求'),
   pause: t('Pause work', '暂停工作'),
   resume: t('Resume work', '恢复工作'),
   cancel: t('Cancel work', '取消工作'),
-}
+}))
 
 function Receipt({ session, proposal }: Props) {
   const { data, navigate } = session
@@ -188,25 +188,33 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
   }
   if (proposal.action === 'goal') {
     const base = data.goals.find((g) => g.id === proposal.base_goal_id)
-    const review = proposal.reviewer_id ? t(`Independent review by ${botName(data, proposal.reviewer_id)}`, `${botName(data, proposal.reviewer_id)}独立复核`) : t('No independent reviewer', '未指定独立复核人')
+    const review = proposal.reviewer_id && botName(data, proposal.reviewer_id)
+    const owner = botName(data, proposal.bot_id)
+    const objective = proposal.objective.trim()
+    const firstLine = objective.split(/\n|(?<=[。！？])|(?<=[.!?])\s/u)[0]
     return {
       label: t('Delivery plan', '交付方案'),
       icon: <TargetIcon size={18} />,
       title: proposal.title,
       details: (
         <div className="tm-proposal-change">
-          <p className="tm-sub">{t(`Led by ${botName(data, proposal.bot_id)}`, `${botName(data, proposal.bot_id)}负责`)} · {review}</p>
+          <p className="tm-sub">{t(`By ${owner}`, `${owner}负责`)}{review && t(` · Checked by ${review} before delivery`, ` · 完成后由${review}检查`)}</p>
           {base && <p className="tm-sub">{t('Based on', '基于')} {goalHeading(base)} · {stamp(base.updated_at)}</p>}
-          {proposal.objective.length > 300 ? (
-            <details className="tm-details">
-              <summary>{t('Goal and acceptance criteria', '目标与验收要求')}</summary>
-              <p className="tm-text">{proposal.objective}</p>
-            </details>
-          ) : <p className="tm-text">{proposal.objective}</p>}
+          {objective.length > 180 || objective.split('\n').length > 3 ? (
+            <>
+              {firstLine !== proposal.title && firstLine !== proposal.text && (
+                <p className="tm-text tm-cut">{firstLine}</p>
+              )}
+              <details className="tm-details">
+                <summary>{t('Full plan and checks', '完整计划和检查项')}</summary>
+                <p className="tm-text">{objective}</p>
+              </details>
+            </>
+          ) : objective !== proposal.text && objective !== proposal.title && <p className="tm-text">{objective}</p>}
         </div>
       ),
-      note: proposal.read_only ? t('Read-only. No file changes.', '只读，不修改文件') : base ? t('Create a new version and keep the original.', '创建新版本，保留原版') : data.managed ? t('Work starts after you confirm.', '确认后开始制作。') : t('Create a separate copy of the original project folder.', '从项目原目录创建独立副本'),
-      confirm: t('Confirm assignment', '确认交办'),
+      note: proposal.read_only ? t('No files will be changed.', '不会修改文件') : base ? t('Your original version will be kept.', '原版会保留') : data.managed ? '' : t('Work on a copy of your folder.', '会在文件夹的副本里操作'),
+      confirm: t('Start work', '开始做'),
     }
   }
   const updating = proposal.changes.some((c) => c.op === 'update')
@@ -234,6 +242,7 @@ function preview(data: TeamSnapshot, proposal: TeamProposal) {
 export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
   const { data, navigate, mutate, busy } = session
   const [shareBrief, setShareBrief] = useState(true)
+  const [resolving, setResolving] = useState<boolean | null>(null)
   const { status } = proposal
   if (status !== 'pending') {
     return (
@@ -255,13 +264,17 @@ export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
     )
   }
   const resolve = async (approve: boolean) => {
+    setResolving(approve)
     const next = await mutate('proposal.resolve', { proposal_id: proposal.id, approve, share_brief: shareBrief })
+    setResolving(null)
     const assigned = next?.proposals.find((p) => p.id === proposal.id)?.goal_id
     if (assigned) onAssigned?.(assigned)
     if (approve && next && proposal.action === 'handoff') navigate('chat', proposal.target_id)
   }
   const disabled = busy || !data.settings.enabled || !session.engines.includes('codex')
   const { label, icon, title, details, note, confirm } = preview(data, proposal)
+  const hint = disabled && !busy ? t('Enable the team and Codex first.', '请先启用团队和 Codex') : note
+  const proposer = inbox && data.bots.find((b) => b.id === proposal.bot_id)
   return (
     <section className="tm-proposal" aria-label={label}>
       <div className="tm-row">
@@ -273,7 +286,8 @@ export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
       </div>
       {inbox && (
         <>
-          <button className="tm-link" onClick={() => navigate('chat', proposal.bot_id)}>
+          <button className="tm-link tm-proposer" onClick={() => navigate('chat', proposal.bot_id)}>
+            {proposer && <Avatar bot={proposer} />}
             {botName(data, proposal.bot_id)} · {stamp(proposal.created_at)}
             <IconChevronRight size={14} />
           </button>
@@ -299,10 +313,12 @@ export function Proposal({ session, proposal, inbox, onAssigned }: Props) {
         </div>
       )}
       <div className="tm-actions end">
-        <small className="push">{disabled && !busy ? t('Enable the team and Codex first.', '请先启用团队和 Codex') : note}</small>
-        <button className="tm-link" disabled={busy} onClick={() => void resolve(false)}>{t('Dismiss', '忽略')}</button>
+        {hint && <small className="push">{hint}</small>}
+        <button className="tm-link" disabled={busy} onClick={() => void resolve(false)}>
+          {resolving === false ? t('Closing…', '正在关闭…') : proposal.action === 'goal' ? t('Skip this plan', '不用这个方案') : t('Dismiss', '忽略')}
+        </button>
         <button className="tm-action primary" disabled={disabled} onClick={() => void resolve(true)}>
-          {confirm}
+          {resolving ? t('Confirming…', '正在确认…') : confirm}
         </button>
       </div>
     </section>

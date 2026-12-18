@@ -37,8 +37,10 @@ function Member({ bot, session, edit }: Actions & { bot: Bot }) {
       >
         <span className="tm-member-id">
           <Avatar bot={bot} />
-          <strong className="tm-name">{bot.name}</strong>
-          <span className="tm-role tm-name">{bot.role}</span>
+          <span className="tm-member-label">
+            <strong className="tm-name">{bot.name}</strong>
+            <span className="tm-role tm-name">{bot.role}</span>
+          </span>
           {bot.paused ? (
             <span className="tm-member-state">{t('Paused', '已暂停')}</span>
           ) : working ? (
@@ -47,34 +49,35 @@ function Member({ bot, session, edit }: Actions & { bot: Bot }) {
             <span className="tm-member-state">{t('Primary contact', '默认联系人')}</span>
           ) : null}
         </span>
-        <span className="tm-member-brief tm-cut">{bot.brief}</span>
+        {bot.brief.trim() !== bot.role.trim() && <span className="tm-member-brief tm-cut">{bot.brief}</span>}
       </button>
       <div className="tm-member-detail" popover="auto" id={profile} aria-label={t(`Profile for ${bot.name}`, `${bot.name}的资料`)}>
         <div className="tm-member-id">
-          <Avatar bot={bot} />
-          <strong>{bot.name}</strong>
-          <span className="tm-role">{bot.role}</span>
+          <Avatar bot={bot} large />
+          <span className="tm-member-label">
+            <strong>{bot.name}</strong>
+            <span className="tm-role">{bot.role}</span>
+          </span>
         </div>
-        <p className="tm-sub">
-          {t(`Reports to ${reportsTo}`, `向${reportsTo}汇报`)} · {engineName[bot.engine]}
-          {bot.model && ' · ' + bot.model}
-        </p>
-        <p className="tm-text">{bot.brief}</p>
+        {bot.brief.trim() !== bot.role.trim() && <p className="tm-text">{bot.brief}</p>}
+        <div className="tm-member-metadata">
+          <span>{t(`Reports to ${reportsTo}`, `向${reportsTo}汇报`)}</span>
+          <span>{engineName[bot.engine]}{bot.model && ' · ' + bot.model}</span>
+        </div>
       </div>
       <div className="tm-member-tools" role="group" aria-label={bot.name}>
         <button
           className="tm-chat-link"
           aria-label={t(`Chat with ${bot.name}`, '对话')}
-          data-tooltip-ignore="true"
           onClick={() => navigate('chat', bot.id)}
         >
-          <IconChat size={16} />
-          {t('Chat', '对话')}
+          <IconChat size={17} />
+          <span>{t('Chat', '对话')}</span>
         </button>
-        <button className="icon-btn" aria-label={t('Add direct report', '新增下属')} onClick={() => edit(undefined, bot.id)}>
+        <button className="icon-btn tm-member-extra" aria-label={t('Add direct report', '新增下属')} onClick={() => edit(undefined, bot.id)}>
           <UserPlusIcon size={17} />
         </button>
-        <button className="icon-btn" aria-label={t('Settings', '设置')} onClick={() => edit(bot)}>
+        <button className="icon-btn tm-member-extra" aria-label={t('Settings', '设置')} onClick={() => edit(bot)}>
           <IconSettings size={17} />
         </button>
         <button className="icon-btn" aria-label={t('More actions', '更多操作')} popoverTarget={menu}>

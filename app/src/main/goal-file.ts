@@ -4,6 +4,7 @@ import { constants } from 'node:fs'
 import { lstat, open, realpath, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { goalPreviewType } from '../shared/goalFile.ts'
+import { workbookPreview } from './workbook-preview.ts'
 import type { TeamSnapshot } from '../shared/team.ts'
 
 type Snapshot = Pick<TeamSnapshot, 'project_id' | 'goals'>
@@ -113,7 +114,15 @@ export async function loadGoalPreview(request: FileRequest, relative: unknown) {
   if (!type || source.info.size > previewLimit) throw new Error(t('Preview unavailable for this file. Export it to view it.', '此文件暂不支持预览，请导出后查看。'))
   const chunks: Buffer[] = []
   await verify(source, async chunk => { chunks.push(chunk) })
-  return { type, name: source.name, bytes: Buffer.concat(chunks) }
+  const bytes = Buffer.concat(chunks)
+  if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    try {
+      return { type: 'text/html; charset=utf-8', name: source.name, bytes: await workbookPreview(bytes), scripts: false }
+    } catch {
+      throw new Error(t('Cannot preview this workbook. Export it to view the full file.', '无法预览此工作簿，请导出后查看完整文件。'))
+    }
+  }
+  return { type, name: source.name, bytes, scripts: type === 'text/html; charset=utf-8' }
 }
 
 export async function exportGoalFile(request: FileRequest, relative: unknown, choose: SavePath) {

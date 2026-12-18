@@ -40,3 +40,26 @@ export function parsePredictedReply(text: string): { answer: string; prediction?
     return { answer: /^\s*\{\s*"(?:answer|next_prompt)"/.test(text) ? '' : text }
   }
 }
+
+// Accept only a top-level answer, never a substring of next_prompt, a tool
+// argument or an arbitrary JSON field. A provider can split a token in the
+// middle of an escape sequence or return the fields in reverse order.
+const answerHead = /^\s*\{\s*(?:"next_prompt"\s*:\s*(?:null|"(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\s*,\s*)?"answer"\s*:\s*"/u
+const stringBody = /(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*/yu
+
+export function previewAnswer(raw: string): string {
+  const start = raw.trimStart()
+  if (!start.startsWith('{')) {
+    // Ordinary text is also supported. Hold code-first and array-first
+    // answers until commit rather than previewing a possible wrapper.
+    return start.startsWith('`') || start.startsWith('[') ? '' : raw
+  }
+  const head = answerHead.exec(raw)
+  if (!head) return ''
+  stringBody.lastIndex = head[0].length
+  const encoded = stringBody.exec(raw)?.[0] ?? ''
+  // Match only complete JSON escapes. Well-formed Unicode at this boundary
+  // matters because Rust rejects unpaired surrogates in the IPC frame.
+  const answer: string = JSON.parse('"' + encoded + '"')
+  return answer.replace(/[\uD800-\uDFFF]/gu, '')
+}

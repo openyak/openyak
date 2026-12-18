@@ -397,6 +397,12 @@ export type TeamHostPatch = Partial<Pick<TeamHostState, 'background' | 'notifica
 }>
 
 export interface OpenYakApi {
+  // null requests private dictation, an empty string selects the meeting relay.
+  startLive(id: string, sdp: string, room: string | null): Promise<void>
+  stopLive(id: string): void
+  readLive(id: string, text: string): Promise<void>
+  promptLive(id: string, text: string): Promise<void>
+  onLive(cb: (event: import('./team').LiveEvent) => void): () => void
   language: 'en' | 'zh-CN'
   saveLanguage: (choice: 'en' | 'zh-CN') => Promise<void>
   teamHost(): Promise<TeamHostState>

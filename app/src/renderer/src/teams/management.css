@@ -1,15 +1,23 @@
-/* Setup and configuration share the main content column. Keep each section flat
-   so controls remain easy to scan with the sidebar open on small displays. */
+/* Use the same page title and reading measure across settings, setup and people. */
+.tm-shell :is(.tm-project-heading,.tm-roster-header,.tm-setup) h2:not(.md *) {
+  font-size: clamp(22px, 2.8cqw, 28px);
+  letter-spacing: -.025em;
+  font-weight: 590;
+  line-height: 1.32;
+}
+.tm-shell :is(.tm-project-options-page,.tm-roster-header,.tm-setup) .tm-action {
+  border-radius: 18px;
+  padding-inline: 14px;
+}
 .tm-setup {
-  max-width: 600px;
+  max-width: 656px;
   margin-inline: auto;
-  padding-top: 4vh;
+  padding-top: clamp(0px, 3vh, 32px);
   container-type: inline-size;
 }
 .tm-setup .tm-row { flex-wrap: wrap; }
-.tm-setup > p.tm-sub:not(.md *),
-.tm-options-head > p.tm-sub:not(.md *) { margin-top: 8px; }
-.tm-setup .tm-setup-engine { margin-top: 30px; }
+.tm-setup > p.tm-sub:not(.md *) { margin-top: 8px; }
+.tm-setup .tm-setup-engine { margin-top: 24px; }
 .tm-setup .tm-setup-engine label {
   grid-template-columns: 1fr minmax(110px, auto);
   align-items: center;
@@ -17,7 +25,7 @@
 .tm-setup-engine .tm-sub { grid-column: 1 / -1; }
 .tm-setup-list {
   display: grid;
-  margin: 14px auto;
+  margin: 16px auto;
   border-block: 1px solid var(--border);
   padding-block: 6px;
 }
@@ -25,34 +33,96 @@
   border: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 14px 12px;
+  gap: 14px;
+  padding: 13px 10px;
   text-align: left;
-  border-radius: 9px;
+  border-radius: 11px;
 }
-.tm-setup .tm-setup-list .tm-template:hover:not(:disabled) { background: var(--bg-hover); }
-.tm-setup .tm-setup-list .tm-template > svg { color: var(--text-secondary); }
+.tm-setup-list .tm-template > svg { color: var(--text-secondary); }
 .tm-setup-list .tm-template > svg:last-child { margin-left: auto; }
-.tm-setup .tm-setup-list .tm-template small { margin: 0; }
-.tm-setup-list .tm-template span { display: flex; gap: 14px; align-items: baseline; }
-.tm-setup-list .tm-template strong { min-width: 6em; }
+.tm-shell .tm-setup-list .tm-template small { margin: 0; line-height: 1.45; }
+.tm-setup-list .tm-template span { display: grid; gap: 1px; }
+.tm-setup-list .tm-template strong { font-size: 15px; font-weight: 550; }
 .tm-setup .tm-setup-copy.tm-form {
   margin-top: 26px;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0,1fr) auto;
   align-items: end;
   gap: 8px 12px;
 }
 .tm-setup-copy > .tm-sub { grid-column: 1 / -1; }
+@media (hover: hover) and (pointer:fine) {
+  .tm-setup .tm-setup-list .tm-template:hover:not(:disabled) { background: var(--bg-hover); }
+  .tm-setup-list .tm-template:hover:not(:disabled) > svg { color: var(--text); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tm-setup-list .tm-template { transition: background-color .12s ease-out; }
+}
 
-.tm-page .tm-option-group {
+/* Project and member forms */
+.tm-modal:has(.tm-project-options, .tm-project-path) { width: min(460px, 92vw); }
+.tm-modal .tm-form .tm-project-hint:not(.md *) { margin-block-start: -9px; text-wrap: pretty; }
+.tm-modal .tm-project-options { border: 0; padding: 0; }
+.tm-project-options > summary small { max-width: 60%; direction: rtl; }
+.tm-modal .tm-project-path { display: grid; gap: 6px; font-size: 13px; }
+.tm-modal .tm-project-path .tm-row { flex-wrap: wrap; gap: 4px 10px; }
+.tm-project-path .tm-link { justify-self: start; }
+.tm-shell .tm-project-path .tm-row .tm-link { color: var(--text); margin-right: -6px; }
+.tm-project-options .tm-check { padding-block-start: 12px; border-top: 1px solid var(--border); }
+.tm-modal .tm-project-restriction:not(.md *) { display: grid; gap: 8px; }
+.tm-modal .tm-bot-fields:not([hidden]) { gap: 14px; }
+.tm-shell .tm-bot-fields textarea[name=brief] { min-height: 62px; }
+.tm-modal .tm-permission > span { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.tm-modal .tm-form .tm-permission small { margin: 0; }
+.tm-shell .tm-modal .tm-bot-fields .tm-engine-note { font-size: 12px; }
+.tm-modal .tm-bot-fields .tm-bot-memory { gap: 5px; }
+.tm-bot-fields .tm-advanced .tm-delegates { max-height: 150px; overflow: auto; padding-inline: 4px; }
+@media (max-height: 660px) {
+  .tm-modal .tm-bot-fields:not([hidden]) { gap: 10px; }
+}
+
+/* Pair labels and compact values on the same baseline. Only free text uses
+   the full column. Keep the native disclosure so limits remain in FormData. */
+.tm-page.tm-project-options-page {
+  max-width: 858px;
+  padding: clamp(22px,3.7cqw,46px) clamp(20px,4.8cqw,60px) 64px;
+}
+.tm-project-identity { min-width: 0; }
+.tm-project-heading .tm-link { flex: none; }
+.tm-shell .tm-project-identity .tm-sub:not(.md *) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.tm-project-identity .tm-name { user-select: text; }
+.tm-project-options-page .tm-option-group {
   container-type: inline-size;
   border-top: 1px solid var(--border);
-  margin-top: 26px;
-  padding-top: 24px;
-  gap: 16px;
+  margin-top: 24px;
+  padding-top: 22px;
+  gap: 13px;
 }
-.tm-page .tm-option-group .tm-check { font-weight: 400; }
-.tm-page .tm-option-group > h3:not(:first-child,.md *) { margin-top: 12px; }
+.tm-project-options-page .tm-option-group > .tm-row { gap: 10px; }
+.tm-project-options-page .tm-option-group .tm-setting-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(156px, 43%);
+  align-items: center;
+  column-gap: 20px;
+}
+.tm-project-options-page .tm-option-group label:not(.tm-check) { font-size: 14px; }
+.tm-project-options-page .tm-option-group .tm-check { font-size: 14px; font-weight: 400; }
+.tm-shell .tm-project-options-page h3:not(.md *) { font-size: 16px; font-weight: 580; }
+.tm-project-options-page .tm-form textarea { min-height: 80px; }
+.tm-project-options-page .tm-host-options > p.tm-sub:not(.md *) { margin-top: -10px; }
+.tm-project-options-page .tm-run-limits { border-top: none; padding: 0; }
+.tm-project-options-page .tm-run-limits summary {
+  min-height: 36px;
+  font-size: 14px;
+  gap: 12px;
+}
+.tm-project-options-page .tm-run-limits summary small { margin-left: auto; }
+.tm-project-options-page .tm-run-limits summary::after { margin-left: 0; }
 .tm-limits {
   display: grid;
   grid-template-columns: repeat(2, minmax(0,1fr));
@@ -63,22 +133,26 @@
   align-items: center;
   font-weight: 400;
 }
-.tm-limits input { font-variant-numeric: tabular-nums; }
-@container (max-width: 550px) {
+.tm-limits input { font-variant-numeric: tabular-nums; text-align: end; }
+.tm-option-group .tm-access-form { gap: 10px; }
+.tm-option-group .tm-access-form > div { text-align: end; }
+.tm-project-options-page .tm-form-group { background: transparent; padding: 0; }
+.tm-project-options-page .tm-form-group > button { justify-self: start; }
+.tm-project-options-page .tm-team-toggle {
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 6px 18px;
+}
+.tm-team-toggle > div { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+@container (max-width: 570px) {
   .tm-limits { grid-template-columns: 1fr; }
 }
-@container (max-width: 450px) {
-  .tm-setup-list .tm-template span { flex-direction: column; gap: 2px; }
+@container (max-width: 420px) {
+  .tm-project-options-page .tm-option-group .tm-setting-pair { grid-template-columns: minmax(0,1fr); }
+  .tm-project-options-page .tm-run-limits summary small { display: none; }
+  .tm-project-options-page .tm-run-limits summary::after { margin-left: auto; }
 }
-
-.tm-project-heading .tm-action { flex: none; }
-.tm-modal:has(.tm-project-options) { width: min(452px, 92vw); }
-.tm-modal .tm-form .tm-project-hint:not(.md *) { margin-block-start: -8px; text-wrap: pretty; }
-.tm-modal .tm-project-options { border: 0; padding: 0; color: var(--text-secondary); }
-.tm-project-options > summary:hover, .tm-project-options[open] > summary { color: var(--text); }
-.tm-project-options > summary small { max-width: 66%; direction: rtl; }
-.tm-project-options .tm-project-path { font-size: 13px; color: var(--text); }
-.tm-project-options .tm-check { padding-block-start: 12px; border-top: 1px solid var(--border); }
-.tm-project-path { display: grid; gap: 8px; }
-.tm-project-path .tm-link { justify-self: start; }
-.tm-modal .tm-project-restriction:not(.md *) { display: grid; gap: 8px; margin-top: 14px; }
+@container main-workspace (max-width:580px) {
+  .tm-shell .tm-roster-header .tm-actions { gap: 2px; }
+  .tm-project-options-page .tm-team-toggle { grid-template-columns: minmax(0,1fr); }
+  .tm-team-toggle > div { grid-area: auto; justify-self: end; }
+}

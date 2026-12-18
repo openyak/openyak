@@ -32,7 +32,7 @@ const shots = []
 const errors = []
 const button = name => page.getByRole('button', { name, exact: true })
 const team = () => page.evaluate(async () => {
-  const project_id = window.document.querySelector('.tm-project-select select').value
+  const project_id = window.localStorage.getItem('openyak.team.route')
   return window.openyak.request('team.snapshot', { project_id })
 })
 async function send(message) {
@@ -114,7 +114,7 @@ try {
   await button(t('Approve changes', '确认调整')).click()
   await page.locator('.tm-side').getByText(t('Riley', '许宁')).waitFor()
   await send(t('We need 18 bottles plus 4 spare. We have 7. How many cases of 6?', '明天用 18 瓶，现有 7 瓶，留 4 瓶备用。每箱 6 瓶，该买几箱？做个网页算算。'))
-  await button(t('Confirm assignment', '确认交办')).click()
+  await button(t('Start work', '开始做')).click()
   await button(t('Preview index.html', '预览 index.html')).waitFor()
   const initial = await team()
   assert.equal(initial.bots.length, 4)
@@ -124,12 +124,12 @@ try {
   await page.locator('.tm-rail').waitFor()
   await capture('team-lead', 'dark', 1440, 924)
   await button(t('Hide progress', '收起进度')).click()
-  await button(t('Team', '团队')).click()
+  await button(t('Manage team', '管理团队成员')).click()
   await page.getByText(t('Reporting lines', '汇报关系'), { exact: true }).waitFor()
   await capture('team-tree', 'light', 1310, 660)
   await page.locator('.tm-side').getByText(t('Maya', '林岚'), { exact: true }).click()
   await send(t('Make a copy for Harbor Coffee. Change only the shop name and keep the original.', '新店也想用。只把店名换成「晴川咖啡」，其他都不动，原版也留着。'))
-  await button(t('Confirm assignment', '确认交办')).click()
+  await button(t('Start work', '开始做')).click()
   await button(t('Preview index.html', '预览 index.html')).nth(1).waitFor()
   const final = await team()
   const [first, second] = final.goals

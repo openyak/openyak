@@ -2,6 +2,32 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0-alpha.3](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3) — 2026-12-18
+
+### Added
+
+- Ask Alex to start a call or book a meeting in the project's built-in
+  calendar. Open an invitation from chat, change the time or join a call.
+- Talk to one member or invite several. In a group call, address a member
+  by name, ask for a round of answers or interrupt a reply. After the call,
+  send draft minutes to another participant for a private review.
+- Dictate a message with Codex Live, preview the transcript and edit it
+  before sending. Voice features require Live access and use account quota.
+- Preview supported Excel workbooks in the delivery viewer.
+
+### Changed
+
+- Follow replies as they stream. Press Enter to steer the current reply
+  or Tab to queue a follow-up. Use Command-K to search members and goals.
+- Updated chat, meeting, calendar, team and settings views for light and dark
+  themes, including compact windows. Find the language switch in Settings.
+- The Mac build bundles Codex CLI 0.178.0.
+
+### Fixed
+
+- Improved speaker handoffs and playback of the end of spoken replies.
+- Keep a successfully retried message's earlier connection error collapsed.
+
 ## [2.0.0-alpha.2](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2) — 2026-12-14
 
 ### Changed

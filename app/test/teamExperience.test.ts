@@ -4,7 +4,7 @@ import type { Goal, TeamMessage, TeamSnapshot } from '../src/shared/team.ts'
 import { markdownFileReference } from '../src/renderer/src/fileReferencePresentation.ts'
 import {
   chatActivity, deliveryFile, draftKey, elapsedTime, goalSummary, latestFailures,
-  reviewExcerpt, reviewFor, reviewLabel, versions, workStatus,
+  reviewExcerpt, reviewFor, reviewLabel, secretaryDeliveries, versions, workStatus,
 } from '../src/renderer/src/teams/model.ts'
 
 const first = {
@@ -37,6 +37,19 @@ test('a delivery link resolves only within its own manifest', () => {
   }
 })
 
+test('only the final secretary notice gets files, including older paired deliveries', () => {
+  const done = { ...first, owner_id: 'lead', client_id: 'initial' }
+  const notice = { id: 'ready', bot_id: 'sec', goal_id: done.id, role: 'bot', client_id: 'secretary:delivery:123' } as TeamMessage
+  const legacy = { ...notice, id: 'legacy', client_id: 'secretary:123' }
+  const owner = { ...notice, id: 'result', bot_id: done.owner_id, client_id: done.client_id }
+  const notices = (messages: TeamMessage[]) => [...secretaryDeliveries({ ...data, goals: [done], messages })]
+  assert.deepEqual(notices([legacy, owner, notice]), ['ready'])
+  assert.deepEqual(notices([owner, legacy]), ['legacy'])
+  assert.deepEqual(notices([owner, { ...legacy, goal_id: 'other' }]), [])
+  assert.deepEqual(notices([{ ...notice, role: 'user' }]), [])
+  assert.equal(secretaryDeliveries({ ...data, goals: [{ ...done, status: 'running' }], messages: [notice] }).size, 0)
+})
+
 test('iteration choices include older versions but skip foreign workspaces, external and unfinished work', () => {
   const choices = versions({
     ...data, managed: true,
@@ -54,6 +67,17 @@ test('iteration choices include older versions but skip foreign workspaces, exte
   assert.equal(first.base_goal_id, undefined)
   const imported = { ...first, artifacts: [], delivery_hash: 'hash' }
   assert.deepEqual(versions({ ...data, managed: false, goals: [imported] }), [imported])
+})
+
+test('a published checklist is selectable without turning missing attachments into a text version', () => {
+  const checklist = { ...first, artifacts: [], result: '- [ ] Pack books',
+    delivery_hash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' }
+  assert.deepEqual(versions({ ...data, managed: true, goals: [
+    checklist, { ...checklist, result: '  ' }, { ...checklist, delivery_hash: 'different' },
+    { ...checklist, artifact_hashes: { 'missing.txt': 'hash' } },
+    { ...checklist, source_revision: 2 }, { ...checklist, read_only: true },
+    { ...checklist, client_id: 'external:123' },
+  ] }), [checklist])
 })
 
 test('concise owner summary wins, while active reviews and decisions take precedence', () => {

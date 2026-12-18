@@ -1,10 +1,11 @@
-import { t, isEnglish } from '../locale.ts'
+import { localizedTable, t, isEnglish } from '../locale.ts'
 import type { ReactNode } from 'react'
 import type { Agent, AgentId, ElicitationResponse, Project } from '../../../shared/protocol'
-import type { Bot, Goal, TeamAttempt, TeamEngine, TeamMessage, TeamSchedule, TeamSnapshot, WorkItem } from '../../../shared/team'
+import type { Bot, Goal, TeamAttempt, TeamEngine, TeamMessage, TeamSchedule, TeamSnapshot, WorkActivity, WorkItem } from '../../../shared/team'
 import type { PendingElicitation, PendingPermission } from '../App'
 
 export interface PortfolioProject {
+  ringing?: boolean
   project_id: string
   name: string
   bots: Bot[]
@@ -35,10 +36,11 @@ export interface WorkspaceProps extends RuntimeRequests {
   settings: ReactNode
 }
 
-export type View = 'overview' | 'chat' | 'inbox' | 'roster' | 'settings' | 'portfolio' | 'goal'
+export type View = 'calendar' | 'overview' | 'chat' | 'inbox' | 'roster' | 'settings' | 'portfolio' | 'goal'
 export type Navigate = (view: View, id?: string, goalId?: string) => void
 export type Mutate = (method: string, params: Record<string, unknown>) => Promise<TeamSnapshot | null>
 export interface Session {
+  openMeeting?: (id: string) => void
   projectName: string
   predictions: boolean
   data: TeamSnapshot
@@ -50,13 +52,13 @@ export interface Session {
   runtime: RuntimeRequests
 }
 
-export const engineName: Record<TeamEngine, string> = {
+export const engineName: Record<TeamEngine, string> = localizedTable(() => ({
   codex: 'Codex',
   claude: 'Claude Code',
   custom: t('Custom CLI', '自定义 CLI'),
-}
-export const priorityNames = [t('Low', '低'), t('Normal', '普通'), t('High', '高'), t('Urgent', '紧急')]
-export const goalStatus: Record<Goal['status'], string> = {
+}))
+export const priorityNames = localizedTable(() => [t('Low', '低'), t('Normal', '普通'), t('High', '高'), t('Urgent', '紧急')])
+export const goalStatus: Record<Goal['status'], string> = localizedTable(() => ({
   queued: t('Queued', '排队中'),
   running: t('In progress', '进行中'),
   waiting: t('Waiting', '等待中'),
@@ -64,8 +66,8 @@ export const goalStatus: Record<Goal['status'], string> = {
   failed: t('Needs attention', '需处理'),
   cancelled: t('Canceled', '已取消'),
   delivered: t('Delivered', '已交付'),
-}
-export const workStatus: Record<WorkItem['status'], string> = {
+}))
+export const workStatus: Record<WorkItem['status'], string> = localizedTable(() => ({
   queued: t('Queued', '待开始'),
   running: t('In progress', '进行中'),
   waiting: t('Waiting', '等待中'),
@@ -73,7 +75,7 @@ export const workStatus: Record<WorkItem['status'], string> = {
   accepted: t('Done', '已完成'),
   failed: t('Needs attention', '需处理'),
   cancelled: t('Canceled', '已取消'),
-}
+}))
 
 export function errorText(error: unknown): string {
   return (error instanceof Error ? error.message : String(error))
@@ -102,6 +104,25 @@ export function isPeriodicReport(message: TeamMessage) {
 
 export function isTeamUpdate(message: TeamMessage) {
   return isPeriodicReport(message) || (message.role === 'bot' && message.client_id?.startsWith('secretary:'))
+}
+
+// Older projects used one prefix for questions, interruptions and deliveries.
+// Only the notice paired with the owner's final message can carry their files.
+export function secretaryDeliveries(data: TeamSnapshot) {
+  const ids = new Set<string>()
+  const delivered = new Map(data.goals.filter(g => g.status === 'delivered').map(g => [g.id, g]))
+  let previous: TeamMessage | undefined
+  for (const message of data.messages) {
+    const goal = message.goal_id && delivered.get(message.goal_id)
+    if (goal && message.role === 'bot' && message.client_id?.startsWith('secretary:') &&
+      (message.client_id.startsWith('secretary:delivery:') ||
+        (previous?.role === 'bot' && previous.goal_id === goal.id &&
+         previous.bot_id === goal.owner_id && !!goal.client_id && previous.client_id === goal.client_id))) {
+      ids.add(message.id)
+    }
+    previous = message
+  }
+  return ids
 }
 
 export function scheduleTime({ kind, next_at, time, weekdays = [], every_minutes: minutes }: TeamSchedule) {
@@ -244,15 +265,20 @@ export function goalSummary(data: TeamSnapshot, goal: Goal) {
     .replace(/^#{1,6} +/gm, '').replace(/\*\*|`/g, '').trim()
 }
 
-// Imported folders only list explicitly named artifacts, and legacy releases
-// did not record hashes. Only a current managed manifest proves an empty delivery.
+// Only a verified empty snapshot can be continued as a text-only result.
+// A missing attachment list alone does not prove there are no files.
+export function textDelivery(goal: Goal) {
+  return goal.delivery_hash === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' &&
+    !goal.artifacts?.length && !Object.keys(goal.artifact_hashes ?? {}).length && !!goal.result?.trim()
+}
+
 export function versions(data: TeamSnapshot) {
   return data.goals
     .filter((g) =>
       g.status === 'delivered' && g.workspace && !g.read_only &&
       !g.client_id?.startsWith('external:') && !g.client_id?.startsWith('schedule:') &&
       (g.source_revision ?? 0) === (data.source_revision ?? 0) &&
-      (!data.managed || !g.delivery_hash || !!g.artifacts?.length),
+      (!data.managed || !g.delivery_hash || !!g.artifacts?.length || textDelivery(g)),
     )
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 }
@@ -294,7 +320,68 @@ export function reviewLabel(data: TeamSnapshot, goal: Goal) {
   return reviewers.size
     ? t(`Subtasks reviewed by ${[...reviewers].join(', ')} · Confirmed by ${owner}`,
         `${[...reviewers].join('、')}复核子任务 · ${owner}确认交付`)
-    : t(`Submitted by ${owner} · No independent review`, `${owner}提交 · 未独立复核`)
+    : t(`By ${owner} · No second review`, `${owner}完成 · 未经他人检查`)
+}
+
+// Core reuses part_index for every update to the same tool call. Show one
+// entry per operation and group consecutive tools of the same kind.
+export function recordActivity(previous: WorkActivity[], update: WorkActivity) {
+  const latest = previous.findLast(item => item.task_id === update.task_id)
+  const kept = previous.filter(item => item.task_id !== update.task_id ||
+    (item.part_index !== update.part_index && (item !== latest || item.kind !== update.kind)))
+  return [...kept.slice(-95), update]
+}
+
+function activityText(name: string, { kind, status }: WorkActivity, current = false) {
+  const done = status === 'completed'
+  if (status === 'failed') {
+    const step = kind === 'check'
+      ? t(`One of ${name}’s checks failed`, `${name}有一项检查未通过`)
+      : kind === 'edit'
+        ? t(`${name} couldn’t save a change`, `${name}有一处修改未能保存`)
+        : t(`One step didn’t work for ${name}`, `${name}有一步没成功`)
+    return current ? t(`${step}. Work is still in progress`, `${step}，任务仍在进行`) : step
+  }
+  switch (kind) {
+    case 'start': return t(`${name} picked up the task`, `${name}已接手任务`)
+    case 'working': return t(`${name} is working on the next step`, `${name}正在处理下一步`)
+    case 'plan': return t(`${name} updated the plan`, `${name}更新了计划`)
+    case 'read': return done
+      ? t(`${name} inspected project files`, `${name}查看了项目文件`)
+      : t(`${name} is inspecting project files`, `${name}正在查看项目文件`)
+    case 'edit': return done
+      ? t(`${name} saved changes`, `${name}保存了修改`)
+      : t(`${name} is editing files`, `${name}正在修改文件`)
+    case 'check': return done
+      ? t(`${name} finished a check`, `${name}完成了一项检查`)
+      : t(`${name} is running checks`, `${name}正在运行检查`)
+    case 'command': return done
+      ? t(`${name} completed a step`, `${name}完成了一步操作`)
+      : t(`${name} is using a tool`, `${name}正在使用工具`)
+    // Staged actions are tentative until Core commits the turn.
+    case 'delegate': return t(`${name} is assigning tasks`, `${name}正在安排分工`)
+    case 'ask': return t(`${name} is consulting the team`, `${name}正在向团队征求意见`)
+    case 'reply': return t(`${name} is replying to the team`, `${name}正在答复团队`)
+    case 'submit': return t(`${name} is submitting work`, `${name}正在提交成果`)
+    case 'deliver': return t(`${name} is preparing the delivery`, `${name}正在准备交付`)
+    case 'review': return t(`${name} is submitting a review`, `${name}正在提交复核意见`)
+    case 'report': return t(`${name} is sending an update`, `${name}正在汇报进度`)
+    case 'escalate': return t(`${name} is preparing a question for you`, `${name}正在整理需要你确认的问题`)
+  }
+}
+
+export function workActivity(data: TeamSnapshot, goal: Goal) {
+  if (!data.activity?.length || (goal.status !== 'running' && goal.status !== 'waiting')) return []
+  const active = new Map(data.attempts
+    .filter(a => a.goal_id === goal.id && a.kind !== 'dialog' && a.status === 'running')
+    .map(a => [a.task_id, a.bot_id]))
+  return data.activity.flatMap(item => {
+    const botId = active.get(item.task_id)
+    return botId ? [{
+      phase: activityText(botName(data, botId), item),
+      at: item.at, botId, taskId: item.task_id,
+    }] : []
+  })
 }
 
 function workPhase(data: TeamSnapshot, goal: Goal, attempt: TeamAttempt) {
@@ -303,6 +390,9 @@ function workPhase(data: TeamSnapshot, goal: Goal, attempt: TeamAttempt) {
   if (attempt.status === 'queued') return attempt.kind === 'review'
     ? t(`Waiting for ${name} to review`, `等待${name}复核`)
     : t(`Waiting for ${name} to start`, `等待${name}接手`)
+  const latest = data.activity?.findLast(item => item.task_id === attempt.task_id)
+  // Keep the richer queued/revision/review description until a tool actually runs.
+  if (latest && latest.kind !== 'start') return activityText(name, latest, true)
   if (attempt.kind === 'review') {
     return work
       ? t(`${name} is independently reviewing submission ${work.version}`, `${name}正在独立复核第 ${work.version} 次提交`)
@@ -317,7 +407,7 @@ function workPhase(data: TeamSnapshot, goal: Goal, attempt: TeamAttempt) {
   if (goal.read_only) return t(`${name} is checking the project`, `${name}正在核查`)
   return goal.base_goal_id
     ? t(`${name} is working on a new version`, `${name}正在迭代`)
-    : t(`${name} is working on the goal`, `${name}正在推进目标`)
+    : t(`${name} is working on your request`, `${name}正在处理你的请求`)
 }
 
 // Show the actual worker, not the owner waiting for a report. Only use

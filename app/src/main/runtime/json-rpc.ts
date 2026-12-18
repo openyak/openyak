@@ -23,6 +23,7 @@ export class JsonRpcProcess {
     receive: (message: ObjectValue) => void,
     onExit: (error: Error) => void,
     env: NodeJS.ProcessEnv = process.env,
+    logStderr = true,
   ) {
     this.receive = receive
     this.onExit = onExit
@@ -53,7 +54,8 @@ export class JsonRpcProcess {
         )
       else pending.resolve(object(message.result))
     })
-    this.child.stderr.on('data', (chunk) => process.stderr.write(chunk))
+    if (logStderr) this.child.stderr.on('data', (chunk) => process.stderr.write(chunk))
+    else this.child.stderr.resume()
     const fail = (error: Error) => {
       if (this.failure) return
       this.failure = error
@@ -64,6 +66,7 @@ export class JsonRpcProcess {
       this.pending.clear()
       this.onExit(error)
     }
+    this.child.stdin.on('error', fail)
     this.child.on('error', fail)
     this.child.on('exit', (code, signal) =>
       fail(new Error(`Provider exited (${code ?? signal})`)),

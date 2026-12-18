@@ -9,9 +9,34 @@ import type {
   PermissionResponse,
 } from '../shared/protocol'
 
+// BrowserWindow arguments survive a renderer reload. Keep only this window's
+// confirmed choice until it closes, then use the main process preference again.
+const languageKey = 'openyak.window.language'
+function initialLanguage() {
+  try {
+    const cached = window.sessionStorage.getItem(languageKey)
+    if (cached === 'en' || cached === 'zh-CN') return cached
+  } catch {
+    // Storage may be unavailable in a restricted document.
+  }
+  return process.argv.includes('--openyak-language=zh-CN') ? 'zh-CN' : 'en'
+}
+
 const api: OpenYakApi = {
-  language: process.argv.includes('--openyak-language=zh-CN') ? 'zh-CN' : 'en',
-  saveLanguage: choice => ipcRenderer.invoke('settings:language', choice),
+  language: initialLanguage(),
+  async saveLanguage(choice) {
+    await ipcRenderer.invoke('settings:language', choice)
+    try { window.sessionStorage.setItem(languageKey, choice) } catch { /* saved by main */ }
+  },
+  startLive: (id, sdp, room) => ipcRenderer.invoke('codex-live:start', id, sdp, room),
+  stopLive: id => ipcRenderer.send('codex-live:stop', id),
+  readLive: (id, text) => ipcRenderer.invoke('codex-live:read', id, text),
+  promptLive: (id, text) => ipcRenderer.invoke('codex-live:prompt', id, text),
+  onLive(cb) {
+    const listener = (_event: Electron.IpcRendererEvent, event: import('../shared/team').LiveEvent) => cb(event)
+    ipcRenderer.on('codex-live:event', listener)
+    return () => ipcRenderer.off('codex-live:event', listener)
+  },
   teamHost: () => ipcRenderer.invoke('team:host'),
   setTeamHost: patch => ipcRenderer.invoke('team:set-host', patch),
   showGoalWorkspace: (projectId, goalId) => ipcRenderer.invoke('team:workspace', projectId, goalId),

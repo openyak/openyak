@@ -9,14 +9,54 @@ pub fn profile(ctx: &Ctx, task: &str) -> Result<Value> {
     let c = ctx.store.conn.lock().unwrap();
     let t = load(&c, &owner(&c, task)?)?;
     let a = t.active_task(task)?;
+    Ok(attempt_profile(&t, a))
+}
+
+fn attempt_profile(t: &Team, a: &Attempt) -> Value {
     let mut profile = json!({"write":a.write,"tools":a.kind!="dialog"});
+    if a.engine == "codex"
+        && a.kind == "dialog"
+        && !a.write
+        && a.call
+            .as_ref()
+            .is_some_and(|turn| matches!(turn.mode.as_str(), "say" | "respond"))
+    {
+        profile["callReply"] = json!(true);
+    }
     if t.can_propose(a) {
         profile["proposals"] = json!(true);
         if a.predictions {
             profile["predictions"] = json!(true);
         }
     }
-    Ok(profile)
+    profile
+}
+
+#[test]
+fn only_spoken_codex_answers_request_low_latency() {
+    let t = Team::default();
+    let mut a = Attempt {
+        engine: "codex".into(),
+        kind: "dialog".into(),
+        ..Default::default()
+    };
+    assert!(attempt_profile(&t, &a)["callReply"].is_null());
+    for mode in ["minutes", "review", "poll", "plan", "say", "respond"] {
+        a.call = Some(super::live::LiveTurn {
+            call_id: "room".into(),
+            mode: mode.into(),
+        });
+        let mut expected = json!({"tools":false,"write":false});
+        if matches!(mode, "say" | "respond") {
+            expected["callReply"] = json!(true);
+        }
+        assert_eq!(attempt_profile(&t, &a), expected);
+    }
+    a.engine = "custom".into();
+    assert!(attempt_profile(&t, &a)["callReply"].is_null());
+    a.engine = "codex".into();
+    a.kind = "work".into();
+    assert!(attempt_profile(&t, &a)["callReply"].is_null());
 }
 
 // A prediction lives only in the open composer. Never append one to a
@@ -151,6 +191,9 @@ fn complete(t: &mut Team, c: &Connection, a: &Attempt, m: &TaskMessage) -> Resul
             !response.trim().is_empty(),
             tr("No response to display.", "没有收到可显示的答复")
         );
+        if let Some(turn) = &a.call {
+            return t.call_reply(a, turn, &response);
+        }
         t.push_message(
             &a.bot_id,
             a.goal_id.as_deref(),
@@ -290,10 +333,14 @@ impl Team {
 
     fn eligible(&self, a: &Attempt) -> bool {
         if a.status != "queued"
+            || a.steer_attempt_id.is_some()
+            || a.hold_for_attempt_id
+                .as_ref()
+                .is_some_and(|id| self.attempt(id).is_ok_and(Attempt::live))
             || self
                 .attempts
                 .iter()
-                .any(|x| x.bot_id == a.bot_id && x.status == "running")
+                .any(|x| x.same_lane(a) && x.status == "running")
         {
             return false;
         }
@@ -377,7 +424,7 @@ impl Team {
             .filter(|a| {
                 self.eligible(a)
                     && !closing.iter().any(|old| {
-                        old.bot_id == a.bot_id
+                        old.same_lane(a)
                             || (a.goal_id.is_some()
                                 && a.goal_id == old.goal_id
                                 && old.kind != "dialog"
@@ -517,6 +564,9 @@ impl Team {
         a.task_id = Some(format!("team-{}", new_id()));
         a.started_at = Some(now());
         a.status = "running".into();
+        if a.kind == "dialog" && a.call.is_none() && !a.report() {
+            self.admit_question(&a.client_id);
+        }
         *self.attempts.iter_mut().find(|x| x.id == a.id).unwrap() = a.clone();
         if let Some(wid) = &a.work_id {
             self.refresh_goal(&self.item(wid)?.goal_id.clone())?;
@@ -615,6 +665,10 @@ fn launch(ctx: &Arc<Ctx>, t: &Team, a: &Attempt) -> Result<()> {
         ))
     })?;
     ctx.agents.send(ctx, task, &a.engine, &cwd, job);
+    // An update can arrive while we are still preparing this worker.
+    if a.engine == "codex" {
+        ctx.agents.check_steering(task);
+    }
     Ok(())
 }
 
@@ -675,9 +729,12 @@ pub fn start(ctx: &Arc<Ctx>) -> Result<()> {
         })?;
     }
     let weak = Arc::downgrade(ctx);
+    let wake = Arc::clone(&ctx.agents.team_wake);
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            // Keep the timer for scheduled work, call reminders and timeouts.
+            // New messages and released worker leases trigger this same loop.
+            let _ = tokio::time::timeout(Duration::from_millis(400), wake.notified()).await;
             let Some(ctx) = weak.upgrade() else { break };
             let work = tokio::task::spawn_blocking(move || -> Result<()> {
                 for id in due(&ctx)? {

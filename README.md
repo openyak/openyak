@@ -3,12 +3,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg">Download for Mac</a> · <a href="https://open-yak.com/media/team.mp4">Watch the demo (32s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.3/OpenYak-2.0.0-alpha.3-mac-arm64.dmg">Download for Mac</a> · <a href="https://open-yak.com/media/team.mp4">Watch the demo (32s)</a> · <a href="#run-locally">Run locally</a> · <a href="docs/packaging.md">Build for macOS</a> · <a href="docs/packaging.md#sign-in-and-choose-a-language">Sign in</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 **OpenYak is a desktop app for managing a team of AI Bots.** Tell Maya, your project lead, what you need. She proposes a team, delegates work and brings the result back for you to try. Alex, your secretary, keeps track of progress and flags decisions that need your attention.
 
-<p align="center"><sub>v2.0.0-alpha.2 · Apple silicon · macOS 13+ · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
+<p align="center"><sub>v2.0.0-alpha.3 · Apple silicon · macOS 13+ · Codex CLI · English by default · <a href="LICENSE">Apache-2.0</a></sub></p>
+
+## Meet with your team
+
+Ask Alex, “Book a team meeting tomorrow at 9.” Open the invitation in the project's **Calendar** or use the phone button in a conversation for a quick call. Ask a member by name, let others respond, then have a participant review the minutes privately. Keep OpenYak running to receive scheduled calls.
+
+In chat, press **Enter** to steer an ongoing reply or **Tab** to queue a follow-up. To dictate, click the microphone or press **⌘⇧D**. Click the waveform to preview the transcript. Voice is in preview and sends audio to Codex Live. It requires Live access, a network connection and microphone permission, and uses account quota.
 
 ## One coffee shop, three messages, two deliveries
 
@@ -33,7 +39,7 @@ In the example below, Maya asks how much milk you use and suggests an offline ca
 
 > We need 18 bottles plus 4 spare. We have 7. How many cases of 6?
 
-Check the lead and reviewer, then click **Confirm assignment**. The shop needs 15 more bottles, so the answer is **3 cases**. Maya delivers an offline calculator in chat. Choose **Preview** to try a different stock level or **Export** to save the file for the morning shift.
+Check the lead and reviewer, then click **Start work**. The shop needs 15 more bottles, so the answer is **3 cases**. Maya delivers an offline calculator in chat. Choose **Preview** to try a different stock level or **Export** to save the file for the morning shift.
 
 ![Maya delivers a milk order calculator in chat. Riley has approved it independently and both work items are complete.](docs/images/en/team-lead.png)
 
@@ -60,7 +66,7 @@ The [demo](brandkit/README.md#product-film) combines app footage with illustrate
 
 ## Run locally
 
-[Download OpenYak for Apple silicon · macOS 13 or later](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.2/OpenYak-2.0.0-alpha.2-mac-arm64.dmg) or [get the ZIP and SHA-256 checksums](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.2). Open the DMG and drag OpenYak to Applications. This alpha is ad hoc signed and has not been notarized by Apple. macOS may block the downloaded app. You can also [build it locally](docs/packaging.md).
+[Download OpenYak for Apple silicon · macOS 13 or later](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.3/OpenYak-2.0.0-alpha.3-mac-arm64.dmg) or [get the ZIP and SHA-256 checksums](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3). Open the DMG and drag OpenYak to Applications. This alpha is ad hoc signed and has not been notarized by Apple. macOS may block the downloaded app. You can also [build it locally](docs/packaging.md).
 
 The app bundles Codex CLI, uses your [local sign-in](docs/packaging.md#sign-in-and-choose-a-language) and keeps projects separate from the development build.
 
@@ -75,7 +81,7 @@ npm run dev
 
 This builds the Rust core and launches Electron. For a fresh OpenYak profile, use `OPENYAK_DATA_DIR="$(mktemp -d)" npm run dev`. This still uses your local Codex configuration.
 
-New profiles start in English. To switch to Simplified Chinese, open **OpenYak settings → Language**, choose the language and reopen the app. Existing project content stays in its original language.
+New profiles start in English. Open **Settings → Language** and select **简体中文** to switch to Chinese. The interface updates immediately. Existing project content stays in its original language.
 
 ## Development
 

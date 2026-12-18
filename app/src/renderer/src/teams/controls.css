@@ -14,7 +14,6 @@
 }
 .tm-shell :is(button,summary,input,select,textarea) { scroll-margin-block: 10px; }
 .tm-shell .tm-prompt-field > textarea:focus-visible { outline: none; }
-.tm-shell .tm-compose:focus-within { border-color: light-dark(#aaa, #737373); }
 .tm-shell :is(.tm-action, .tm-link, .icon-btn):active:not(:disabled) { opacity: .76; }
 .tm-shell :is(.tm-archive, .danger):hover:not(:disabled) {
   color: var(--tm-red);
@@ -33,7 +32,7 @@
   color: var(--text);
   border: 0;
   border-radius: 18px;
-  box-shadow: 0 20px 68px light-dark(#0002, #0006), 0 3px 14px #0000000d;
+  box-shadow: var(--tm-panel-shadow);
 }
 .tm-modal[open], .tm-modal-stack { display: flex; flex-direction: column; min-height: 0; }
 .tm-modal::backdrop { background: light-dark(rgb(15 15 15 / 27%), rgb(0 0 0 / 48%)); }

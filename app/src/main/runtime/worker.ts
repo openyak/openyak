@@ -124,6 +124,10 @@ lines.on('line', (line) => {
         return {}
       case 'turn.start':
         return driver.prompt(array(p.input))
+      case 'turn.steer':
+        if (!driver.steer) throw new Error('Steering unavailable')
+        await driver.steer(string(p.text))
+        return { accepted: true }
       case 'turn.cancel':
         await driver.cancel()
         return {}

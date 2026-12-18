@@ -256,6 +256,7 @@ impl Connection {
                 return Ok(());
             };
             match cmd {
+                Command::CheckSteering => continue,
                 Command::Prompt(job) => {
                     while cancels.try_recv().is_ok() {}
                     let input = self.build_prompt_for(&job, &key)?;
@@ -271,6 +272,9 @@ impl Connection {
                     let mut cancel_deadline: Option<tokio::time::Instant> = None;
                     let result = loop {
                         tokio::select! {
+                            // Issue turn.start before a queued steering wake, even
+                            // when both commands arrived during worker startup.
+                            biased;
                             result = &mut prompt => break result,
                             Some(()) = cancels.recv() => {
                                 if let Some(l) = self.live.lock().unwrap().as_mut() { l.cancelled = true; }
@@ -284,6 +288,7 @@ impl Connection {
                             } => return Err("native runtime did not acknowledge cancellation; session closed".into()),
                             cmd = commands.recv() => match cmd {
                                 Some(Command::Prompt(job)) => queued.push_back(job),
+                                Some(Command::CheckSteering) => self.steer_team(client).await,
                                 Some(Command::SetConfig{reply,..}) => { let _ = reply.send(Err("Wait for the active message to finish before changing runtime settings".into())); },
                                 Some(Command::Announce) => { self.status("ready",None); self.emit_config(); },
                                 None => return Err("task closed".into()),
@@ -341,6 +346,23 @@ impl Connection {
         }
     }
 
+    async fn steer_team(&self, client: &NativeClient) {
+        let Ok(Some((id, text))) = crate::team::next_steer(&self.ctx, &self.task_id) else {
+            return;
+        };
+        let accepted = !text.is_empty()
+            && matches!(
+                tokio::time::timeout(
+                    Duration::from_secs(6),
+                    client.request("turn.steer", json!({"text": text}))
+                ).await,
+                Ok(Ok(result)) if result["accepted"] == true
+            );
+        if let Err(e) = crate::team::finish_steer(&self.ctx, &self.task_id, &id, accepted) {
+            warn!(task = %self.task_id, "team steering: {e:#}");
+        }
+    }
+
     fn on_native(&self, method: &str, p: Value) {
         match method {
             "runtime.config" => {
@@ -374,6 +396,30 @@ impl Connection {
             }
             "runtime.event" => {
                 let kind = p["type"].as_str().unwrap_or("provider.unknown");
+                // A private reply preview is transient. Never append partial
+                // envelopes to message history or trust worker-supplied IDs.
+                if kind == "team.reply" {
+                    if crate::team::is_internal(&self.task_id)
+                        && self
+                            .live
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .is_some_and(|l| !l.cancelled)
+                    {
+                        if let Some(text) = p["data"]["text"].as_str() {
+                            self.ctx.out.notify(
+                                "team.reply",
+                                json!({
+                                    "task_id": self.task_id,
+                                    "text": text,
+                                    "preparing": p["data"]["preparing"] == true,
+                                }),
+                            );
+                        }
+                    }
+                    return;
+                }
                 if matches!(
                     kind,
                     "available_commands_update" | "session.capabilities" | "session.skills"

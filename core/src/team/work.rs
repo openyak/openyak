@@ -5,6 +5,9 @@ use super::*;
 
 impl Team {
     pub fn send(&mut self, p: &Value, assign: bool) -> Result<()> {
+        if !assign && (!p["steer_attempt_id"].is_null() || !p["hold_for_attempt_id"].is_null()) {
+            return self.follow_up(p);
+        }
         self.send_request(p, assign, true)
     }
 
@@ -352,6 +355,9 @@ impl Team {
             return Ok(());
         }
         attempt.stop("failed", reason);
+        if a.call.is_some() {
+            return Ok(());
+        }
         let public_reason = secretary::failure_hint(reason);
         if let Some(wid) = &a.work_id {
             let w = self.item_mut(wid)?;

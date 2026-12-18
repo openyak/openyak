@@ -13,6 +13,7 @@ import type {
 import { request } from './api'
 import { ButtonTooltip } from './ButtonTooltip'
 import { Settings } from './Settings'
+import { LanguagePreference, useLanguagePreference } from './LanguageSetting'
 import { readThemePreference, THEME_KEY } from './theme'
 import { TeamWorkspace } from './teams/TeamWorkspace'
 import { errorText, type RuntimeRequests } from './teams/model'
@@ -125,7 +126,7 @@ export function App() {
     preference(DEFAULT_KEY) === 'claude' ? 'claude' : 'codex',
   )
   const [theme, setTheme] = useState<ThemePreference>(readThemePreference)
-  const [language, setLanguage] = useState(window.openyak.language)
+  const language = useLanguagePreference()
   const [predictions, setPredictions] = useState(() => preference(PREDICTIONS_KEY) !== 'false')
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -162,6 +163,24 @@ export function App() {
     if (projects !== null) remember(PROJECT_KEY, projectId)
   }, [projects, projectId])
 
+  // The first confirmed plan can name a project even from another view.
+  // Merge just that name, preserving selection, settings and newer manual edits.
+  useEffect(() => {
+    return window.openyak.onNotification(({ method, params }) => {
+      if (method !== 'team.changed') return
+      const change = params as { project_id: string; project_renamed?: boolean }
+      if (!change.project_renamed) return
+      const before = projects?.find(p => p.id === change.project_id)
+      if (!before) return
+      void request<Project[]>('project.list').then(list => {
+        const renamed = list.find(p => p.id === before.id)
+        if (renamed) setProjects(current => current?.map(p =>
+          p.id === before.id && p.name === before.name ? { ...p, name: renamed.name } : p,
+        ) ?? null)
+      }).catch(report)
+    })
+  }, [projects, report])
+
   useEffect(() => {
     void window.openyak.setTheme(theme).catch(report)
   }, [theme, report])
@@ -193,7 +212,7 @@ export function App() {
   }
 
   return (
-    <>
+    <LanguagePreference value={language}>
       <TeamWorkspace
         {...runtime}
         predictions={predictions}
@@ -224,8 +243,6 @@ export function App() {
         }}
         settings={
           <Settings
-            language={language}
-            onLanguageChange={setLanguage}
             agents={agents}
             predictions={predictions}
             onPredictionsChange={(enabled) => {
@@ -263,6 +280,6 @@ export function App() {
         }
       />
       <ButtonTooltip />
-    </>
+    </LanguagePreference>
   )
 }

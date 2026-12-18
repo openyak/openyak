@@ -1,13 +1,9 @@
 import { t } from '../locale'
-import { CodeIcon } from '@phosphor-icons/react/dist/csr/Code'
-import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure'
-import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText'
-import { SealCheckIcon } from '@phosphor-icons/react/dist/csr/SealCheck'
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle'
-import { PenNibIcon } from '@phosphor-icons/react/dist/csr/PenNib'
 import {
-  useEffect,
+  createContext,
+  useContext,
   useId,
+  useLayoutEffect,
   useRef,
   type FormEventHandler,
   type ReactNode,
@@ -17,23 +13,24 @@ import type { Bot, Goal, TeamEngine } from '../../../shared/team'
 import { IconClose } from '../icons'
 import { engineName, goalStatus, priorityNames } from './model'
 
+// Use project order (including paused and archived members), never the
+// filtered roster or the speaking order of a meeting, to assign colours.
+export const TeamMembers = createContext<readonly Bot[]>([])
+
+export function memberTone(index: number) {
+  return index < 0 ? undefined : index % 6
+}
+
 export function Avatar({ bot, large }: { bot: Bot; large?: boolean }) {
-  const role = bot.role.toLowerCase()
-  const Icon = /^(cto|ceo|project lead|lead|主编|负责人|项目负责人|总监)$/.test(role)
-    ? TreeStructureIcon
-    : /^(pm|secretary|project manager|product manager|产品经理|策划|项目经理|秘书)$/.test(role)
-      ? ClipboardTextIcon
-      : /开发|工程师|developer|engineer/.test(role)
-        ? CodeIcon
-        : /^(qa|reviewer|independent reviewer|复核|核查员|测试)$/.test(role)
-          ? SealCheckIcon
-          : /撰稿|设计|作者|writer|designer/.test(role)
-            ? PenNibIcon
-            : UserCircleIcon
+  const members = useContext(TeamMembers)
+  const index = members.findIndex((member) => member.id === bot.id)
   return (
-    <span aria-hidden="true" className={large ? 'tm-face large' : 'tm-face'}>
-      <Icon size={large ? 27 : 18} />
-    </span>
+    <span
+      aria-hidden="true"
+      className={large ? 'tm-face tm-identity large' : 'tm-face tm-identity'}
+      data-tone={memberTone(index)}
+      data-initial={Array.from(bot.name.trim())[0]?.toUpperCase()}
+    />
   )
 }
 
@@ -77,7 +74,8 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
-  useEffect(() => {
+  // Close while the dialog is still attached so focus returns to its opener.
+  useLayoutEffect(() => {
     const node = ref.current
     node?.showModal()
     // React's mount-time autoFocus runs before a native dialog is visible.
@@ -127,7 +125,7 @@ export function Modal({
 }
 
 // React 19's DOM validator still rejects the button inside a customizable select.
-// Let Chromium keep the selected label synchronized, including for uncontrolled forms.
+// Keep the native picker and keyboard behavior, including for uncontrolled forms.
 function mountSelectedLabel(select: HTMLSelectElement | null) {
   if (!select) return
   const trigger = document.createElement('button')
@@ -139,7 +137,17 @@ function mountSelectedLabel(select: HTMLSelectElement | null) {
 }
 
 export function Picker(props: ComponentPropsWithoutRef<'select'>) {
-  return <select {...props} ref={mountSelectedLabel} />
+  const picker = useRef<HTMLSelectElement>(null)
+  useLayoutEffect(() => mountSelectedLabel(picker.current), [])
+  useLayoutEffect(() => {
+    // Chromium clones the label on selection, but not when React translates or
+    // renames the same option. Refresh that copy without resetting the value.
+    const select = picker.current
+    const label = select?.querySelector('selectedcontent')
+    const text = select?.selectedOptions[0]?.textContent ?? ''
+    if (label && label.textContent !== text) label.textContent = text
+  }, [props.children, props.value])
+  return <select {...props} ref={picker} />
 }
 
 export function EnginePicker({

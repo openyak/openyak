@@ -104,6 +104,11 @@ impl Team {
 
         // Only repeat the owner-facing question. Internal errors, work notes
         // and evidence stay out of these short updates.
+        let prefix = if matches!(notice, Notice::Delivered(_)) {
+            "secretary:delivery:"
+        } else {
+            "secretary:"
+        };
         let text = match notice {
             Notice::Decision(question) => {
                 let mut summary = clip(question, 120);
@@ -152,7 +157,6 @@ impl Team {
                     }
                 } else {
                     details.insert(0, tr("The work is ready.", "成果已交付。").into());
-                    details.push(tr("Open the goal to see the result and how the team checked it.", "打开目标可查看成果和验收依据。").into());
                     details.join(tr(" ", ""))
                 }
             }
@@ -175,7 +179,7 @@ impl Team {
             Some(id),
             "bot",
             &text,
-            &format!("secretary:{}", new_id()),
+            &format!("{prefix}{}", new_id()),
         );
     }
 }
@@ -254,10 +258,14 @@ mod tests {
 
         let notes = notices(&t);
         assert_eq!(notes.len(), 2);
+        assert!(!notes[0].client_id.starts_with("secretary:delivery:"));
+        assert!(notes[1].client_id.starts_with("secretary:delivery:"));
         assert!(notes.iter().all(|m| m.role == "bot"
             && m.bot_id == secretary
             && m.goal_id.as_ref() == Some(&goal)));
-        assert!(notes[1].text.contains("通过独立复核"));
+        assert!(notes[1]
+            .text
+            .contains(tr("independently reviewed and approved", "通过独立复核")));
         assert!(notes[1].text.contains("首批邀请函已备好。"));
         assert_eq!(t.goals[0].summary, "首批邀请函已备好。");
         assert_eq!(t.goals[0].result, "原文");
@@ -282,7 +290,7 @@ mod tests {
             .collect();
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].bot_id, t.goal(&goal).unwrap().owner_id);
-        assert!(failures[0].text.contains("负责人接手"));
+        assert!(failures[0].text.contains(tr("take over", "负责人接手")));
         assert!(!failures[0].text.contains("private"));
         assert!(!t.goal(&goal).unwrap().summary.contains("private"));
         assert!(!t.events.last().unwrap().text.contains("private"));
@@ -300,7 +308,7 @@ mod tests {
             .is_none());
 
         assert_eq!(notices(&t).len(), 2);
-        assert!(notices(&t)[1].text.contains("运行上限"));
+        assert!(notices(&t)[1].text.contains(tr("run limit", "运行上限")));
     }
 
     #[test]

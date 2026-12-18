@@ -1,7 +1,8 @@
-import { t } from '../locale'
+import { localizedTable, t } from '../locale'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree'
 import { TrayIcon } from '@phosphor-icons/react/dist/csr/Tray'
+import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree'
+import { FlagIcon } from '@phosphor-icons/react/dist/csr/Flag'
 import { SquaresFourIcon } from '@phosphor-icons/react/dist/csr/SquaresFour'
 import type { Bot, TeamSnapshot } from '../../../shared/team'
 import type { Project } from '../../../shared/protocol'
@@ -12,12 +13,11 @@ import {
   IconPlus,
   IconSettings,
   IconSidebarToggle,
-  IconTools,
   IconSearch,
   IconClose,
 } from '../icons'
 import { StartChat, EnableCodex } from './StartChat'
-import { Avatar, Modal, Notice, Picker } from './common'
+import { Avatar, Modal, Notice, Picker, TeamMembers } from './common'
 import {
   draftKey,
   emptyDraft,
@@ -40,13 +40,18 @@ import { Roster } from './ReportingTree'
 import { NewProject, BotEditor, Templates } from './TeamRoster'
 import { TeamConfig } from './TeamSettings'
 import { GoalDetail, Overview, Inbox, Portfolio } from './TeamGoals'
+import { TeamLive, type MeetingScreen } from './TeamLive'
+import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots'
+import { TeamCalendar } from './TeamCalendar'
 import { TeamChat } from './TeamChat'
+import { useWorkActivity } from './useWorkActivity'
 
-type Route = { view: View; id?: string; goalId?: string }
+type Route = { view: View; id?: string; goalId?: string; invitee?: string }
 type Overlay =
   { kind: 'bot'; bot?: Bot; managerId?: string } | { kind: 'project' } | { kind: 'app-settings' }
 const isMac = navigator.platform.startsWith('Mac')
-const pages: Record<View, string> = {
+const pages: Record<View, string> = localizedTable(() => ({
+  calendar: t('Calendar', '日历'),
   overview: t('Project overview', '项目概览'),
   inbox: t('Decisions', '待我决定'),
   roster: t('Team members', '团队成员'),
@@ -54,7 +59,7 @@ const pages: Record<View, string> = {
   settings: t('Project settings', '项目设置'),
   goal: t('Goal details', '目标详情'),
   portfolio: t('All projects', '全部项目'),
-}
+}))
 
 // Keep an explicit template choice through a project switch or restart until
 // the first Bot is created. A blocked storage API must still allow manual setup.
@@ -75,6 +80,18 @@ function rememberManualSetup(id: string, manual: boolean) {
     if (manual) localStorage.setItem(key, '1')
     else localStorage.removeItem(key)
   } catch { /* The in-memory choice still applies to this window. */ }
+}
+
+function MemberLabel({ bot }: { bot: Bot }) {
+  return (
+    <>
+      <Avatar bot={bot} />
+      <span className="tm-member-copy">
+        <span className="tm-name">{bot.name}</span>
+        <small className="tm-name">{bot.role}</small>
+      </span>
+    </>
+  )
 }
 
 function BotTree({
@@ -110,9 +127,7 @@ function BotTree({
                 title={`${bot.name} · ${bot.role}`}
                 onClick={() => onSelect(bot.id)}
               >
-                <Avatar bot={bot} />
-                <span className="tm-name">{bot.name}</span>
-                <small className="tm-name">{bot.role}</small>
+                <MemberLabel bot={bot} />
                 {unread.has(bot.id) ? (
                   <span role="status" aria-label={t('New report', '有新汇报')} className="tm-pulse tm-unread" />
                 ) : bot.paused ? (
@@ -235,21 +250,37 @@ function useTeamMutation(
 
 function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
   const { project, projects, portfolio, onProject, onCreated, onUpdated, onDeleted } = props
-  const [data, setData] = useState<TeamSnapshot | null>(null)
+  const [snapshotData, setData] = useState<TeamSnapshot | null>(null)
+  const data = useWorkActivity(snapshotData)
   const [route, setRoute] = useState<Route | null>(null)
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sidebar, setSidebar] = useState(true)
+  const [meeting, setMeeting] = useState<MeetingScreen>(null)
+  const [calls, setCalls] = useState<HTMLDivElement | null>(null)
   const [tools, setTools] = useState<HTMLDivElement | null>(null)
   const [search, setSearch] = useState<string | null>(null)
   const find = useRef<HTMLInputElement>(null)
+  const searchToggle = useRef<HTMLButtonElement>(null)
+  const [highlight, setHighlight] = useState(0)
+  function closeSearch() {
+    setSearch(null)
+    searchToggle.current?.focus({ preventScroll: true })
+  }
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
       if (e.isComposing || !(e.metaKey || e.ctrlKey) || document.querySelector('dialog[open]')) return
+      if (e.key === ',' && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        setOverlay({ kind: 'app-settings' })
+        return
+      }
+      if (!project) return
       if (e.key.toLowerCase() === 'k' && data) {
         e.preventDefault()
         setSidebar(true)
         setSearch('')
+        setHighlight(0)
         requestAnimationFrame(() => find.current?.focus())
       }
       if (
@@ -262,7 +293,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [data])
+  }, [data, project])
   const projectId = project?.id
   const [manual, setManual] = useState(() => !!projectId && manualSetup(projectId))
   const codexAvailable = props.agents.some((agent) => agent.id === 'codex' && agent.available)
@@ -356,6 +387,9 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
           [g.title, g.objective].some((v) => v.toLowerCase().includes(term)),
         )
       : []
+  const totalResults = matches.length + foundGoals.length
+  const selectedResult = Math.min(highlight, totalResults - 1)
+  const resultId = (index: number) => 'tm-match-' + index
   const fallback =
     bots.find((b) => b.id === data?.settings.default_bot_id && !b.paused) ??
     bots.find((b) => !b.paused) ??
@@ -376,7 +410,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
       (item) => item.request.project_id && item.request.project_id !== projectId,
     ).length
   const session: Session | null = data
-    ? { data, navigate, mutate, busy, engines, report, runtime, projectName: project?.name ?? '', predictions: props.predictions }
+    ? { data, openMeeting: setMeeting, navigate, mutate, busy, engines, report, runtime, projectName: project?.name ?? '', predictions: props.predictions }
     : null
   const edit = (bot?: Bot, managerId?: string) => {
     setError(null)
@@ -390,23 +424,51 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
     setOverlay({ kind: 'project' })
     setError(null)
   }
+  const showCalendar = () => {
+    setSearch(null)
+    setError(null)
+    setRoute({ view: 'calendar', invitee: view === 'chat' ? selected?.id : undefined })
+  }
   const nav = (target: View, icon: React.ReactNode, count = 0) => (
     <button
       type="button"
       className="tm-nav"
       aria-current={view === target || undefined}
-      onClick={() => navigate(target)}
+      onClick={target === 'calendar' ? showCalendar : () => navigate(target)}
     >
       {icon}
       {pages[target]}
       {count > 0 && <span className="tm-count">{count}</span>}
     </button>
   )
-  const title = view === 'chat' && selected ? selected.name : pages[view]
   const intro = !bots.length && (view === 'overview' || view === 'roster' || view === 'chat')
+  const settingsLabel = t('OpenYak settings', 'OpenYak 设置')
+  const settingsButton = (
+    <button
+      type="button"
+      className={project ? 'tm-nav' : 'icon-btn tm-start-settings'}
+      aria-label={settingsLabel}
+      aria-keyshortcuts={isMac ? 'Meta+,' : 'Control+,'}
+      title={project ? undefined : t('Settings', '设置')}
+      onClick={() => setOverlay({ kind: 'app-settings' })}
+      aria-haspopup="dialog"
+    >
+      <IconSettings size={project ? 17 : 19} />
+      {project && t('Settings', '设置')}
+    </button>
+  )
   return (
-    <div className="tm-shell" lang={t('en', 'zh-CN')}>
-      {sidebar && (
+    <TeamMembers.Provider value={data?.bots ?? []}>
+    <div
+      className="tm-shell"
+      lang={t('en', 'zh-CN')}
+      onKeyDown={(event) => {
+        // Text fields match :focus-visible even on autofocus and mouse clicks.
+        if (event.key === 'Tab' && !event.defaultPrevented) event.currentTarget.dataset.tabFocus = ''
+      }}
+      onPointerDownCapture={(event) => { delete event.currentTarget.dataset.tabFocus }}
+    >
+      {project && sidebar && (
         <aside className="tm-side" aria-label={t('Project team', '项目团队')}>
           <div className={`titlebar sidebar-titlebar${isMac ? ' with-traffic-lights' : ''}`}>
             <button className="icon-btn" aria-label={t('Hide sidebar', '收起侧栏')} onClick={() => setSidebar(false)}>
@@ -416,38 +478,49 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
               <button
                 type="button"
                 className="icon-btn tm-find"
-                title={t('Search members and goals', '搜索成员和目标')}
-                aria-label={t('Search members and goals', '搜索成员和目标')}
-                aria-pressed={search !== null}
-                onClick={() => setSearch(search === null ? '' : null)}
+                ref={searchToggle}
+                title={search === null ? t('Search members and goals', '搜索成员和目标') + (isMac ? ' (⌘K)' : ' (Ctrl+K)') : t('Close search', '关闭搜索')}
+                aria-label={search === null ? t('Search members and goals', '搜索成员和目标') : t('Close search', '关闭搜索')}
+                aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
+                aria-expanded={search !== null}
+                onClick={() => {
+                  if (search !== null) return closeSearch()
+                  setHighlight(0)
+                  setSearch('')
+                }}
               >
-                <IconSearch size={18} />
+                {search === null ? <IconSearch size={18} /> : <IconClose size={17} />}
               </button>
             )}
           </div>
           <div className="tm-side-scroll">
-            <div className="tm-project-select">
-              <label>
-                <IconFolder size={17} />
-                <Picker
-                  aria-label={t('Project', '项目')}
-                  value={projectId ?? ''}
-                  disabled={!projects.length}
-                  onChange={(event) => onProject(event.target.value)}
-                >
-                  {!projects.length && <option value="">{t('No projects', '暂无项目')}</option>}
-                  {projects.map((p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Picker>
-                <IconChevronDown />
-              </label>
+            {search === null && <div className="tm-project-select">
+              {projects.length === 1 ? (
+                <div className="tm-project-name">
+                  <IconFolder size={17} />
+                  <span className="tm-name">{project.name}</span>
+                </div>
+              ) : (
+                <label>
+                  <IconFolder size={17} />
+                  <Picker
+                    aria-label={t('Project', '项目')}
+                    value={project.id}
+                    onChange={(event) => onProject(event.target.value)}
+                  >
+                    {projects.map((p) => (
+                      <option value={p.id} key={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </Picker>
+                  <IconChevronDown />
+                </label>
+              )}
               <button className="icon-btn" aria-label={t('New project', '新建项目')} title={t('New project', '新建项目')} onClick={newProject}>
                 <IconPlus size={18} />
               </button>
-            </div>
+            </div>}
             {data && (
               <>
                 {search !== null && (
@@ -455,48 +528,63 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
                     <IconSearch size={16} />
                     <input
                       type="search"
+                      role="combobox"
+                      aria-expanded={!!term}
+                      aria-controls={term ? 'tm-matches' : undefined}
+                      aria-autocomplete="list"
+                      aria-activedescendant={selectedResult >= 0 ? resultId(selectedResult) : undefined}
                       autoFocus
                       ref={find}
                       aria-label={t('Search project', '搜索项目')}
                       placeholder={t('Search members and goals', '搜索成员和目标')}
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={(e) => { setSearch(e.target.value); setHighlight(0) }}
                       onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing) return
-                        if (e.key === 'Escape') setSearch(null)
-                        if (e.key !== 'Enter') return
-                        if (matches.length) navigate('chat', matches[0].id)
-                        else if (foundGoals.length) navigate('goal', foundGoals[0].id)
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                        if (e.key === 'Escape') {
+                          e.preventDefault()
+                          closeSearch()
+                        }
+                        if (!totalResults) return
+                        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          const next = (selectedResult + (e.key === 'ArrowUp' ? -1 : 1) + totalResults) % totalResults
+                          setHighlight(next)
+                          document.getElementById(resultId(next))?.scrollIntoView({block: 'nearest'})
+                        }
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          const member = matches[selectedResult]
+                          if (member) navigate('chat', member.id)
+                          else navigate('goal', foundGoals[selectedResult - matches.length].id)
+                        }
                       }}
                     />
-                    <button
-                      className="icon-btn small"
-                      aria-label={t('Close search', '关闭搜索')}
-                      onClick={() => setSearch(null)}
-                    >
-                      <IconClose size={15} />
-                    </button>
                   </div>
                 )}
                 {term ? (
-                  <>
+                  <div role="listbox" id="tm-matches" aria-label={t('Results', '搜索结果')}>
                     {!!matches.length && <div className="tm-side-caption">{t('Team members', '团队成员')}</div>}
-                    {matches.map((b) => (
-                      <button className="tm-nav" key={b.id} onClick={() => navigate('chat', b.id)}>
-                        <Avatar bot={b} />
-                        <span className="tm-name">{b.name}</span>
-                        <small className="tm-name">{b.role}</small>
+                    {matches.map((b, index) => (
+                      <button className="tm-nav" key={b.id} role="option" tabIndex={-1} id={resultId(index)}
+                        aria-selected={index === selectedResult} onClick={() => navigate('chat', b.id)}>
+                        <MemberLabel bot={b} />
                       </button>
                     ))}
                     {!!foundGoals.length && <div className="tm-side-caption">{t('Goals', '目标')}</div>}
-                    {foundGoals.map((g) => (
+                    {foundGoals.map((g, index) => (
                       <button
                         className="tm-nav tm-found-goal"
+                        role="option" tabIndex={-1} id={resultId(matches.length + index)}
+                        aria-selected={matches.length + index === selectedResult}
                         key={g.id}
                         onClick={() => navigate('goal', g.id)}
                       >
-                        <span className="tm-name">{goalHeading(g)}</span>
-                        <small>{goalStatus[g.status]}</small>
+                        <FlagIcon size={18} />
+                        <span className="tm-member-copy">
+                          <span className="tm-cut">{goalHeading(g)}</span>
+                          <small>{goalStatus[g.status]}</small>
+                        </span>
                       </button>
                     ))}
                     {!matches.length && !foundGoals.length && (
@@ -504,24 +592,22 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
                         {t('No matching members or goals', '未找到匹配的成员或目标')}
                       </p>
                     )}
-                  </>
+                  </div>
                 ) : (
                   <>
                     {nav('overview', <SquaresFourIcon size={18} />)}
                     {nav('inbox', <TrayIcon size={18} />, pending)}
-                    <div className="tm-row tm-side-caption">
-                      <button aria-current={view === 'roster' || undefined} onClick={() => navigate('roster')}>
-                        {t('Team', '团队')}
-                      </button>
-                      <button
-                        className="icon-btn small"
-                        aria-label={t('Manage team', '管理团队成员')}
-                        title={t('Manage team', '管理团队成员')}
-                        onClick={() => navigate('roster')}
-                      >
-                        <UsersThreeIcon size={17} />
-                      </button>
-                    </div>
+                    {nav('calendar', <CalendarDotsIcon size={18} />)}
+                    <button
+                      className="tm-side-caption tm-team-link"
+                      aria-current={view === 'roster' || undefined}
+                      aria-label={t('Manage team', '管理团队成员')}
+                      title={t('Manage team', '管理团队成员')}
+                      onClick={() => navigate('roster')}
+                    >
+                      {t('Team', '团队成员')}
+                      <UsersThreeIcon size={17} />
+                    </button>
                     <BotTree
                       nodes={hierarchy}
                       unread={unread}
@@ -535,58 +621,68 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
             )}
           </div>
           <div className="tm-side-footer">
-            {data && (
-              <>
-                {nav('portfolio', <IconFolder size={17} />, elsewhere)}
-                {nav('settings', <IconTools size={17} />)}
-              </>
-            )}
-            <button
-              className="tm-nav tm-app-settings"
-              onClick={() => setOverlay({ kind: 'app-settings' })}
-              aria-haspopup="dialog"
-            >
-              <IconSettings size={17} />
-              {t('OpenYak settings', 'OpenYak 设置')}
-            </button>
+            {data && projects.length > 1 && nav('portfolio', <IconFolder size={17} />, elsewhere)}
+            {settingsButton}
           </div>
         </aside>
       )}
       <main className="main tm-main">
-        <header
-          className={`titlebar main-titlebar tm-heading${!sidebar && isMac ? ' with-traffic-lights' : ''}`}
-        >
-          {!sidebar && (
-            <button className="icon-btn" aria-label={t('Show sidebar', '打开侧栏')} onClick={() => setSidebar(true)}>
-              <IconSidebarToggle open={false} />
-            </button>
-          )}
-          <div className="tm-heading-text">
-            {view === 'chat' && selected ? (
-              <h1>
-                <button
-                  className="tm-contact"
-                  aria-label={t('Bot settings', 'Bot 设置')}
-                  title={t('Bot settings', 'Bot 设置')}
-                  onClick={() => edit(selected)}
-                >
-                  <span className="tm-name">{selected.name}</span>
-                  <span className="tm-role tm-name">{selected.role}</span>
-                  <IconChevronDown size={16} />
-                </button>
-              </h1>
-            ) : (
-              <h1 className="tm-name">{!project ? 'OpenYak' : title}</h1>
+        {!project ? (
+          <div className="titlebar" aria-hidden="true" />
+        ) : (
+          <header
+            className={`titlebar main-titlebar tm-heading${!sidebar && isMac ? ' with-traffic-lights' : ''}`}
+          >
+            {!sidebar && (
+              <button className="icon-btn" aria-label={t('Show sidebar', '打开侧栏')} onClick={() => setSidebar(true)}>
+                <IconSidebarToggle open={false} />
+              </button>
             )}
-            {project && !sidebar && <span className="tm-crumb tm-name">{project.name}</span>}
-          </div>
-          {!sidebar && pending > 0 && view !== 'inbox' && (
-            <button className="tm-action amber" onClick={() => navigate('inbox')}>
-              {pages.inbox} · {pending}
-            </button>
-          )}
-          {view === 'chat' && <div className="tm-chat-tools" ref={setTools} />}
-        </header>
+            <div className="tm-heading-text">
+              {view === 'chat' && selected ? (
+                <h1>
+                  <button
+                    className="tm-contact"
+                    aria-label={t('Bot settings', 'Bot 设置')}
+                    title={t('Bot settings', 'Bot 设置')}
+                    onClick={() => edit(selected)}
+                  >
+                    {!sidebar && <Avatar bot={selected}/>}
+                    <span className="tm-name">{selected.name}</span>
+                    <span className="tm-role tm-name">{selected.role}</span>
+                    <IconChevronDown size={16} />
+                  </button>
+                </h1>
+              ) : view !== 'portfolio' && view !== 'inbox' && (
+                <h1 className="tm-name">{pages[view]}</h1>
+              )}
+              {!sidebar && <span className="tm-crumb tm-name">{project.name}</span>}
+            </div>
+            {!sidebar && pending > 0 && view !== 'inbox' && (
+              <button className="tm-action amber" onClick={() => navigate('inbox')}>
+                {pages.inbox} · {pending}
+              </button>
+            )}
+            <div className="live-tools" ref={setCalls} />
+            {view === 'chat' && <div className="tm-chat-tools" ref={setTools} />}
+          </header>
+        )}
+        {session && (
+          <TeamLive
+            session={session}
+            error={error}
+            screen={meeting}
+            setScreen={setMeeting}
+            toolbar={calls}
+            current={view === 'chat' ? selected : undefined}
+            inCalendar={view === 'calendar'}
+            showCalendar={!sidebar || term ? showCalendar : undefined}
+          />
+        )}
+        {portfolio.filter(item=>item.ringing && item.project_id!==projectId).map(item=>
+          <div className="tm-disabled" key={item.project_id}>{t('Incoming call','会议来电')} · {item.name}
+            <button className="tm-action" onClick={()=>onProject(item.project_id)}>{t('View call','查看来电')}</button>
+          </div>)}
         {props.notice && <Notice onClose={props.onClearError}>{props.notice}</Notice>}
         {error && !overlay && <Notice onClose={() => setError(null)}>{error}</Notice>}
         {!project ? (
@@ -653,6 +749,15 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
                 updateDraft={(patch) => props.updateDraft(selected.id, patch)}
                 focusTarget={!!route?.goalId}
               />
+            ) : view === 'calendar' ? (
+              <TeamCalendar
+                toolbar={calls}
+                session={session}
+                date={route?.id}
+                onSelect={(id) => setRoute({ ...route, view: 'calendar', id })}
+                invitee={route?.invitee}
+                open={setMeeting}
+              />
             ) : view === 'inbox' ? (
               <Inbox session={session} />
             ) : view === 'goal' ? (
@@ -690,9 +795,18 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
             )}
           </>
         )}
+        {!project && <footer className="tm-start-footer">{settingsButton}</footer>}
       </main>
       {overlay?.kind === 'app-settings' && (
-        <Modal title={t('OpenYak settings', 'OpenYak 设置')} onClose={() => setOverlay(null)}>
+        <Modal title={settingsLabel} onClose={() => setOverlay(null)}>
+          {project && data && view !== 'settings' && (
+            <button className="tm-project-settings" aria-label={pages.settings} onClick={() => navigate('settings')}>
+              <IconFolder size={17} />
+              <span className="tm-name">{project.name}</span>
+              <span>{pages.settings}</span>
+              <IconChevronRight size={14} />
+            </button>
+          )}
           {props.settings}
         </Modal>
       )}
@@ -717,5 +831,6 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
         />
       )}
     </div>
+    </TeamMembers.Provider>
   )
 }

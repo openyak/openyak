@@ -1,0 +1,243 @@
+.live-tools {
+  display: flex;
+  gap: 3px;
+}
+.live-tools:empty {
+  display: none;
+}
+.live-tools .live-dot,
+.live-status [role='status'] {
+  color: var(--text);
+}
+.live-tools .live-dot {
+  background: var(--bg-selected);
+}
+.tm-shell .live-tools .live-return {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  font-size: 13px;
+  padding-inline: 12px;
+  border-radius: 999px;
+}
+@media (max-width: 780px) {
+  .live-return span { display: none; }
+  .tm-shell .live-tools .live-return { padding-inline: 8px; }
+}
+.tm-modal:has(.live-transcript) {
+  width: min(660px, 93vw);
+}
+.tm-modal:has(.live-transcript) .tm-modal-body {
+  gap: 13px;
+}
+.live-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(194px, 1fr));
+  gap: 6px;
+}
+.tm-shell .tm-form .live-picker label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 0;
+  text-align: start;
+}
+.tm-form .live-picker input {
+  accent-color: var(--text);
+  flex: none;
+}
+.live-picker label:hover { background-color: var(--bg-hover); }
+.live-picker .room-face { --diameter: 32px; }
+.live-member {
+  display: grid;
+  min-width: 0;
+  line-height: 1.4;
+}
+.live-member > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.live-member > span { color: var(--text-secondary); font-size: 12px; }
+.live-picker label:has(:checked) .room-face {
+  background: var(--text);
+  color: var(--bg);
+}
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.live-status > :not(.tm-name) { flex: none; }
+.live-status [role='status'] { font-weight: 550; }
+.live-status .tm-name { margin-left: auto; }
+.live-transcript {
+  border-radius: 12px;
+  padding: 12px 5px;
+  max-height: clamp(135px, 30vh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.room-chat .live-transcript {
+  max-height: none;
+}
+.live-line {
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.live-line b {
+  font-size: 13px;
+  font-weight: 550;
+}
+.live-lines > .live-line {
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 9px;
+}
+.live-transcript .live-line + .live-line,
+.live-transcript .live-line + .live-writing {
+  margin-top: 16px;
+}
+.live-transcript .room-face {
+  --diameter: 29px;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+.live-transcript .live-line b { grid-column: 2; }
+.live-transcript .live-line p { grid-column: 2 / -1; }
+.live-writing {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.live-writing .live-thinking { padding-top: 4px; }
+.live-line time {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.live-thinking {
+  display: block;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.live-empty {
+  display: grid;
+  height: 100%;
+  min-height: 86px;
+  justify-items: center;
+  text-align: center;
+  align-content: center;
+  gap: 9px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.live-incoming:focus,
+.live-status:focus { outline: none; }
+.tm-modal:has(.live-incoming) { width: min(430px, 92vw); }
+.live-incoming {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: center;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding-bottom: 2px;
+}
+.live-incoming strong { color: var(--text); font-size: 21px; line-height: 1.4; }
+.live-incoming .live-party { font-size: 14px; text-wrap: balance; }
+.live-faces {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 12px;
+}
+.live-faces > .room-face {
+  --diameter: 48px;
+  box-shadow: 0 0 0 3px var(--bg-elevated);
+}
+.live-faces .room-face + .room-face { margin-left: -8px; }
+.live-faces .room-face:nth-child(even) { color: var(--bg); background: var(--text); }
+.live-faces .room-face:nth-child(5) { font-size: 16px; }
+.tm-shell .live-incoming > .tm-link { padding-block: 3px; }
+.tm-modal-footer .live-decline,
+.tm-modal:has(.live-transcript, .live-incoming) .tm-modal-footer .tm-link.danger { margin-right: auto; }
+.tm-modal:has(.live-transcript) button.tm-action { flex-shrink: 0; }
+.live-history {
+  padding-block: 10px;
+  border-block: 1px solid var(--border);
+}
+.live-history summary {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 13px;
+}
+.live-history summary:hover { color: var(--text); }
+.live-history .live-transcript {
+  margin-top: 10px;
+  max-height: clamp(112px, calc(100dvh - 410px), 384px);
+}
+.live-minutes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.live-minutes header {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 13px;
+  flex-wrap: wrap;
+}
+.live-minutes .live-line b, .live-original summary { color: var(--text-secondary); }
+.live-minutes .live-line { line-height: 1.7; }
+.live-original summary { font-size: 13px; }
+.live-original summary:hover { color: var(--text); }
+.live-line p { text-wrap: pretty; }
+.live-audio-mark { margin-inline-start: 6px; color: var(--text-secondary); }
+.room-chat .live-line[data-host] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: end;
+}
+.room-chat .live-line[data-host] .room-face { display: none; }
+.room-chat .live-line[data-host] b { grid-column: 1; }
+.room-chat .live-line[data-host] p {
+  grid-column: 1 / -1;
+  max-width: 92%;
+  margin-top: 3px;
+  padding: 8px 13px;
+  background: var(--bg-bubble);
+  border-radius: 16px;
+}
+
+.live-minutes .live-review {
+  border-inline-start: 2px solid var(--tm-line);
+  padding-inline-start: 12px;
+}
+.live-minute-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+  gap: 8px 18px;
+}
+.live-minute-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px;
+}
+.live-minutes .live-confirm { justify-self: end; }
+.tm-modal:has(.live-minutes .primary) .tm-modal-footer .primary {
+  background: transparent;
+  border-color: var(--tm-line);
+  color: var(--text);
+}
+.tm-modal:has(.live-minutes .primary) .tm-modal-footer .primary:hover { background: var(--bg-hover); }
+.live-minutes label textarea {
+  min-height: 76px;
+  max-height: 112px;
+}
+@media (max-height: 640px) {
+  .live-minutes { gap: 8px; }
+  .live-minutes label textarea { min-height: 56px; }
+}

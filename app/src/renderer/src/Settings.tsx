@@ -1,5 +1,7 @@
 import { useConnection } from './teams/StartChat'
 import { t } from './locale'
+import { LanguageSetting } from './LanguageSetting'
+import { version } from '../../../package.json'
 import { useCallback, useEffect, useState } from 'react'
 import type {
   Agent,
@@ -10,8 +12,6 @@ import type {
 } from '../../shared/protocol'
 
 interface Props {
-  language?: 'en' | 'zh-CN'
-  onLanguageChange?: (language: 'en' | 'zh-CN') => void
   agents: Agent[]
   enabled: Record<AgentId, boolean>
   defaultProvider: AgentId
@@ -47,45 +47,7 @@ function providerStatus(agent: Agent, enabled: boolean, status: AgentStatus | nu
   return t('Available', '可用')
 }
 
-// Apply on a clean restart so active work and unsent drafts are never interrupted.
-function LanguageSetting({ language: choice, onLanguageChange }: Required<Pick<Props, 'language' | 'onLanguageChange'>>) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  async function change(next: typeof choice) {
-    setBusy(true)
-    try {
-      await window.openyak.saveLanguage(next)
-      onLanguageChange(next)
-      setFailed(false)
-    } catch {
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="settings-row">
-      <div className="settings-copy">
-        <strong>{t('Language', '语言')}</strong>
-        {choice !== window.openyak.language && <span role="status">{t('Quit and reopen OpenYak to apply.', '退出并重新打开 OpenYak 后生效。')}</span>}
-        {failed && <span role="alert">{t('Could not save the language.', '语言设置保存失败。')}</span>}
-      </div>
-      <div className="settings-segmented" role="group" aria-label={t('Language', '语言')}>
-        {(['en', 'zh-CN'] as const).map(lang => (
-          <button key={lang} type="button" lang={lang} disabled={busy}
-            aria-pressed={choice === lang} className={choice === lang ? 'selected' : ''}
-            onClick={() => void change(lang)}>
-            {lang === 'en' ? 'English' : '简体中文'}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function Settings({
-  language,
-  onLanguageChange,
   agents,
   enabled,
   defaultProvider,
@@ -147,7 +109,7 @@ export function Settings({
         <section className="settings-section" aria-labelledby="settings-appearance-heading">
           <h2 id="settings-appearance-heading">{t('Appearance', '外观')}</h2>
           <div className="settings-card">
-            {language && onLanguageChange && <LanguageSetting language={language} onLanguageChange={onLanguageChange} />}
+            <LanguageSetting />
             <div className="settings-row">
               <div className="settings-copy">
                 <strong>{t('Theme', '主题')}</strong>
@@ -383,6 +345,7 @@ export function Settings({
             )}
           </section>
         )}
+        <footer className="settings-version">{t('Version', '版本')} {version}</footer>
       </div>
     </div>
   )

@@ -1,6 +1,18 @@
 // Team RPC contracts. All mutations below take project_id and return the updated TeamSnapshot.
 // team.changed notifications { project_id, seq, kind?, text? } invalidate the snapshot.
 export type TeamEngine = 'codex' | 'claude' | 'custom'
+
+// Transient team.activity updates are linked to the actual runtime task.
+// Never include a tool title, path, command, output or model-generated text.
+export interface WorkActivity {
+  task_id: string
+  part_index: number
+  kind: 'start' | 'working' | 'plan' | 'read' | 'edit' | 'check' | 'command' |
+    'delegate' | 'ask' | 'reply' | 'submit' | 'deliver' | 'review' | 'report' | 'escalate'
+  status: 'in_progress' | 'completed' | 'failed'
+  at: number
+}
+
 export interface Bot {
   id: string
   system_role?: 'lead' | 'secretary' | null
@@ -143,6 +155,10 @@ export type TeamProposal = {
     }
 )
 export interface TeamAttempt {
+  client_id?: string
+  hold_for_attempt_id?: string
+  steer_attempt_id?: string
+  call?: { call_id: string; mode: 'say' | 'respond' | 'poll' | 'minutes' | 'review' | 'plan' }
   id: string
   predictions?: boolean
   task_id: string | null
@@ -179,6 +195,8 @@ export interface TeamSchedule {
   kind: 'digest' | 'report' | 'goal' | 'reminder'
 }
 export interface TeamSnapshot {
+  // Joined by the desktop renderer only. Never persisted or sent as model input.
+  activity?: WorkActivity[]
   managed?: boolean
   source_revision?: number
   project_id: string
@@ -196,6 +214,7 @@ export interface TeamSnapshot {
   attempts: TeamAttempt[]
   events: TeamEvent[]
   schedules: TeamSchedule[]
+  calls?: TeamCall[]
 }
 // team.start {name,text,client_id,predictions?} => Project with its first dialog queued atomically.
 // project.managed {name} => Project. team.snapshot {project_id} => TeamSnapshot.
@@ -217,3 +236,36 @@ export interface TeamSnapshot {
 // schedule.update {schedule_id,enabled} / schedule.delete {schedule_id}
 // attempt.cancel {attempt_id}
 // team.diagnostics {project_id,task_id} => Message[] for troubleshooting
+
+export interface CallLine {
+  voice_id?: string
+  interrupted?: boolean
+  at: string
+  bot_id: string | null
+  name: string
+  text: string
+}
+
+export interface TeamCall {
+  organizer_id?: string
+  invitation_id?: string
+  plan?: { id: string; topic: string; ids: string[]; time: string; repeat: 'once' | 'daily' | 'weekly' } | null
+  id: string
+  topic: string
+  at: string
+  repeat: 'once' | 'daily' | 'weekly'
+  status: 'scheduled' | 'ringing' | 'live' | 'ended' | 'missed'
+  members: { bot_id: string; from: number }[]
+  lines: CallLine[]
+  hands: CallLine[]
+  minutes: CallLine | null
+  review: CallLine | null
+  confirmed: boolean
+}
+
+export type LiveEvent = { id: string } & (
+  | { type: 'answer'; sdp: string }
+  | { type: 'dictationBoundary' }
+  | { type: 'transcript'; role: 'user' | 'assistant'; text: string; done: boolean }
+  | { type: 'error' | 'closed' | 'handoff' }
+)

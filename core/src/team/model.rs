@@ -6,6 +6,10 @@ pub(super) struct Team {
     // Recomputed from the current project and database paths on load.
     #[serde(default)]
     pub managed: bool,
+    // Only new, untitled chat projects opt in. Existing and manually named
+    // projects have no marker, even when their name resembles a placeholder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder_name: Option<String>,
     #[serde(default)]
     pub source_revision: u64,
     pub seq: u64,
@@ -27,6 +31,10 @@ pub(super) struct Team {
     #[serde(default)]
     pub schedule_revision: u64,
     pub schedules: Vec<Schedule>,
+    #[serde(default)]
+    pub calls: Vec<live::Call>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_question: Option<invitations::Question>,
     pub events: Vec<Event>,
 }
 
@@ -150,6 +158,12 @@ pub(super) struct Work {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub(super) struct Attempt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<live::LiveTurn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_for_attempt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steer_attempt_id: Option<String>,
     pub id: String,
     pub task_id: Option<String>,
     pub goal_id: Option<String>,

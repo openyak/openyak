@@ -2,6 +2,7 @@ import { t } from '../locale'
 import { useState } from 'react'
 import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/csr/DownloadSimple'
 import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText'
+import { SpinnerGapIcon } from '@phosphor-icons/react/dist/csr/SpinnerGap'
 import type { Goal } from '../../../shared/team'
 import { canPreviewGoalFile } from '../../../shared/goalFile'
 import { IconCheck, IconChevronRight } from '../icons'
@@ -14,9 +15,11 @@ import './delivery.css'
 type Props = { session: Session; goal: Goal }
 
 function FileRow({ session, goal, path }: Props & { path: string }) {
+  const [opening, setOpening] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const args = [session.data.project_id, goal.id, path] as const
+  const file = <><FileTextIcon size={18} /><span className="tm-name" title={path}>{path}</span></>
   const download = async () => {
     setSaving(true)
     setSaved(false)
@@ -30,25 +33,31 @@ function FileRow({ session, goal, path }: Props & { path: string }) {
   }
   return (
     <div className="tm-file-row">
-      <FileTextIcon size={18} />
-      <span className="tm-name" title={path}>{path}</span>
-      {canPreviewGoalFile(path) && (
+      {canPreviewGoalFile(path) ? (
         <button
-          className="tm-action"
+          className="tm-file-preview"
           aria-label={t(`Preview ${path}`, `预览 ${path}`)}
-          onClick={() => void window.openyak.previewGoalFile(...args).catch(session.report)}
+          disabled={opening}
+          aria-busy={opening}
+          onClick={() => {
+            setOpening(true)
+            void window.openyak.previewGoalFile(...args).catch(session.report).finally(() => setOpening(false))
+          }}
         >
-          {t('Preview', '预览')}
+          {file}
+          <span className="tm-file-open">{opening ? t('Opening…', '打开中…') : t('Preview', '预览')}</span>
+          <IconChevronRight size={13} />
         </button>
-      )}
+      ) : <span className="tm-file-preview">{file}</span>}
       <button
         className="tm-link"
         aria-label={t(`Export ${path}`, `导出 ${path}`)}
+        aria-busy={saving}
         disabled={saving}
         onClick={() => void download()}
       >
-        {saved ? <IconCheck size={16} /> : <DownloadSimpleIcon size={16} />}
-        <span role="status">{saved ? t('Exported', '已导出') : t('Export', '导出')}</span>
+        {saving ? <SpinnerGapIcon size={16} /> : saved ? <IconCheck size={16} /> : <DownloadSimpleIcon size={16} />}
+        <span role="status">{saving ? t('Exporting…', '导出中…') : saved ? t('Exported', '已导出') : t('Export', '导出')}</span>
       </button>
     </div>
   )
@@ -61,7 +70,7 @@ export function DeliveryResult({ session, goal }: Props) {
     <>
       <p className="tm-cut">{goalSummary(session.data, goal)}</p>
       <details className="tm-details">
-        <summary>{t('Full delivery notes', '完整交付说明')}</summary>
+        <summary>{goal.artifacts?.length ? t('Full delivery notes', '完整交付说明') : t('Full result', '查看完整成果')}</summary>
         {full}
       </details>
     </>
@@ -98,12 +107,13 @@ export function Delivery({ session, goal, onContinue }: Props & { onContinue?: (
         </span>
         {owner && revision >= 0 && (
           <button
-            className="tm-action"
+            className="tm-link tm-request-change"
             disabled={session.busy}
-            title={t(`Ask ${owner.name} to start a new goal from this delivery and keep the original.`, `与${owner.name}对话，基于这次交付创建新目标，保留已有版本`)}
+            title={t(`Tell ${owner.name} what to change. The original will be kept.`, `告诉${owner.name}哪里需要改。原版会保留。`)}
             onClick={() => onContinue ? onContinue() : navigate('chat', owner.id, goal.id)}
           >
-            {revision > 0 ? t('Continue from this version', '从此版继续') : t('Keep iterating', '继续迭代')}
+            {revision > 0 ? t('Continue from this version', '从此版继续') : t('Request changes', '继续修改')}
+            <IconChevronRight size={14} />
           </button>
         )}
       </div>
@@ -121,7 +131,7 @@ export function Delivery({ session, goal, onContinue }: Props & { onContinue?: (
         )
       )}
       {!!files.length && (
-        <div>
+        <div className="tm-delivery-files">
           {files.slice(0, 3).map(renderFile)}
           {files.length > 3 && (
             <details className="tm-details">

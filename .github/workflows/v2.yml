@@ -104,6 +104,11 @@ jobs:
           node app/scripts/team-core-smoke.mjs
           node app/scripts/team-host-smoke.mjs
           node app/scripts/team-gui-smoke.mjs
+      - name: Team Live — booking, chat steering, participant handoffs and minutes
+        timeout-minutes: 3
+        env:
+          OPENYAK_BACKGROUND_TEST: '1'
+        run: node app/scripts/team-experience-e2e.mjs
       - name: Electron — file links, rendering, tabs and filesystem boundaries
         timeout-minutes: 3
         run: |

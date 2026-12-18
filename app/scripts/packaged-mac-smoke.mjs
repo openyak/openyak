@@ -8,6 +8,7 @@ import console from 'node:console'
 import { once } from 'node:events'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -37,6 +38,8 @@ const env = {
 }
 const project = 'Morning Restock'
 const question = 'Who is leading this project?'
+const callQuestion = 'What is the purpose of this call?'
+const callAnswer = 'We are reviewing the delivery.'
 const answer = 'Maya is leading Morning Restock. Alex tracks progress.'
 let turns = 0
 let modelError
@@ -55,15 +58,16 @@ async function reply(req, res) {
   for await (const chunk of req) chunks.push(chunk)
   const body = Buffer.concat(chunks)
   const request = JSON.parse(req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(body) : body)
-  assert.ok(JSON.stringify(request.input).includes(question), 'Missing lead dialog in the model request')
+  const call = JSON.stringify(request.input).includes(callQuestion)
+  assert.equal(JSON.stringify(request.input).includes(question), !call, 'Private dialog and call must be separate')
   // Codex can expose team_propose directly or inside a namespace in additional_tools.
   const inline = request.input.filter(item => item.type === 'additional_tools').flatMap(item => item.tools)
   const tools = [...(request.tools ?? []), ...inline]
-  assert.ok(/\bteam_propose\b/.test(JSON.stringify(tools)), 'Lead tool missing')
-  assert.equal(++turns, 1, 'Unexpected model request')
+  assert.equal(/\bteam_propose\b/.test(JSON.stringify(tools)), !call, 'Unexpected proposal permissions')
+  assert.equal(++turns, call ? 2 : 1, 'Unexpected model request')
   const item = {
     type: 'message', role: 'assistant', phase: 'final_answer', id: 'msg_local',
-    content: [{ type: 'output_text', text: JSON.stringify({ answer, next_prompt: null }) }],
+    content: [{ type: 'output_text', text: call ? callAnswer : JSON.stringify({ answer, next_prompt: null }) }],
   }
   const id = 'resp_local'
   const emit = (type, value) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`)
@@ -87,6 +91,14 @@ async function checkDesktop(reopen) {
     }))
     assert.deepEqual(identity, { packaged: true, path: appPath, data: profile, executablePath, pid: child.pid })
     const page = await desktop.firstWindow({ timeout: 15_000 })
+    if (process.env.OPENYAK_BACKGROUND_TEST === '1') {
+      await desktop.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        win.setFocusable(false)
+        win.webContents.setBackgroundThrottling(false)
+        win.hide()
+      })
+    }
     page.setDefaultTimeout(15_000)
     page.on('pageerror', error => errors.push(error.message))
     await page.waitForURL(pathToFileURL(join(appPath, 'out/renderer/index.html')).href)
@@ -101,6 +113,36 @@ async function checkDesktop(reopen) {
     await page.waitForFunction(lang => document.documentElement.lang === lang, language)
     assert.equal(await page.evaluate(() => window.openyak.language), language)
     if (!reopen) {
+      const draft = '最近店里的牛奶总是剩好多'
+      const first = page.getByLabel('Your first message to Maya')
+      await first.fill(draft)
+      const original = await first.elementHandle()
+      const checkStart = async () => {
+        assert.equal(await page.locator('aside, .tm-project-select, .tm-language').count(), 0)
+        assert.equal(await page.getByText('OpenYak', { exact: true }).count(), 0)
+        assert.equal(await page.getByRole('button', { name: /^(English|简体中文)$/ }).count(), 0)
+      }
+      await checkStart()
+      // Change both ways through Settings, reopening it in the translated UI.
+      for (const toChinese of [true, false]) {
+        const from = toChinese ? 'OpenYak settings' : 'OpenYak 设置'
+        const to = toChinese ? 'OpenYak 设置' : 'OpenYak settings'
+        const choice = toChinese ? '简体中文' : 'English'
+        await button(from).click()
+        const group = page.getByRole('dialog', { name: from })
+          .getByRole('group', { name: toChinese ? 'Language' : '语言' })
+        await group.getByRole('button', { name: choice, pressed: false }).click()
+        const translated = page.getByRole('dialog', { name: to })
+        await translated.getByRole('button', { name: choice, pressed: true }).waitFor()
+        await translated.getByRole('button', { name: toChinese ? '关闭' : 'Close', exact: true }).click()
+        await translated.waitFor({ state: 'hidden' })
+        await checkStart()
+        const composer = toChinese ? page.getByLabel('给林岚的第一条消息') : first
+        assert.equal(await composer.inputValue(), draft)
+        assert.ok(await composer.evaluate((node, before) => node === before, original),
+          'Changing languages remounted the composer')
+      }
+      await first.fill('')
       await button('Create project').click()
       const form = page.getByRole('dialog', { name: 'Create project' })
       await form.getByLabel('Project name').fill(project)
@@ -138,13 +180,39 @@ async function checkDesktop(reopen) {
     assert.equal(state.attempts[0].kind, 'dialog')
     assert.equal(state.attempts[0].status, 'done')
     assert.equal(state.attempts[0].engine, 'codex')
+    if (reopen) {
+      await button('快速通话').click()
+      await button('聊天').click()
+      await page.getByLabel('通话消息').fill(callQuestion)
+      await page.locator('dialog').getByRole('button', { name: '发送', exact: true }).click()
+      await page.locator('.room-chat').getByText(callAnswer, { exact: true }).waitFor()
+      await button('挂断').click()
+      await button('完成').click()
+      const result = await snapshot()
+      assert.equal(result.calls[0].status, 'ended')
+      assert.equal(result.calls[0].lines.at(-1).text, callAnswer)
+      assert.deepEqual(result.messages, state.messages)
+    }
+    const followUp = '那接下来呢？'
+    if (!reopen) await input.fill(followUp)
     await button(reopen ? 'OpenYak 设置' : 'OpenYak settings').click()
     const settings = page.getByRole('dialog', { name: reopen ? 'OpenYak 设置' : 'OpenYak settings' })
     const languageGroup = settings.getByRole('group', { name: reopen ? '语言' : 'Language' })
     await languageGroup.getByRole('button', { name: reopen ? '简体中文' : 'English', pressed: true }).waitFor()
     if (!reopen) {
       await languageGroup.getByRole('button', { name: '简体中文' }).click()
-      await settings.getByRole('status').filter({ hasText: 'Quit and reopen OpenYak to apply.' }).waitFor()
+      const translated = page.getByRole('dialog', { name: 'OpenYak 设置' })
+      await translated.getByRole('button', { name: '简体中文', pressed: true }).waitFor()
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN')
+      await translated.getByRole('button', { name: '关闭', exact: true }).click()
+      await page.locator('aside').getByRole('button', { name: '日历', exact: true }).waitFor()
+      const current = page.getByLabel('发给Maya')
+      assert.equal(await current.inputValue(), followUp)
+      assert.deepEqual((await snapshot()).messages, state.messages)
+      await current.fill('')
+      await page.reload()
+      await current.waitFor()
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN')
     }
     assert.deepEqual(errors, [])
     return state.project_id
@@ -166,9 +234,8 @@ try {
     assert.ok((await realpath(link)).startsWith(bundle + '/'), 'Link outside installed app: ' + link)
   }
   const manifest = JSON.parse(await readFile(join(appPath, 'package.json'), 'utf8'))
-  const codex = join(appPath, 'node_modules/@openai/codex')
-  const cli = join(codex, 'bin/codex.js')
-  const cliManifest = JSON.parse(await readFile(join(codex, 'package.json'), 'utf8'))
+  const cli = createRequire(join(appPath, manifest.main)).resolve('@openai/codex/bin/codex.js')
+  const cliManifest = JSON.parse(await readFile(join(cli, '../../package.json'), 'utf8'))
   const version = await run(executablePath, [cli, '--version'], {
     env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, cwd: root, timeout: 15_000,
   })
@@ -183,10 +250,10 @@ try {
   const original = await checkDesktop(false)
   assert.ok(original)
   assert.equal(await checkDesktop(true), original)
-  assert.equal(turns, 1)
+  assert.equal(turns, 2)
   console.log(JSON.stringify({
     passed: true, version: manifest.version, codex: version.stdout.trim(), model: 'loopback',
-    packagedCore: true, leadDialog: true, restart: true, languages: ['en', 'zh-CN'],
+    packagedCore: true, teamCall: true, leadDialog: true, restart: true, languages: ['en', 'zh-CN'],
   }))
 } finally {
   model.close()

@@ -13,7 +13,7 @@ export function string(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 export interface OpenParams {
-  team?: { write: boolean; tools: boolean; proposals?: boolean; predictions?: boolean }
+  team?: { write: boolean; tools: boolean; proposals?: boolean; predictions?: boolean; callReply?: boolean }
   taskId?: string
   browserMcpUrl?: string
   cwd: string
@@ -34,6 +34,7 @@ export interface NativeDriver {
   open(params: OpenParams): Promise<{ sessionId: string }>
   prompt(input: ObjectValue[]): Promise<ObjectValue>
   configure(id: string, value: unknown): Promise<void>
+  steer?(text: string): Promise<void>
   cancel(): Promise<void>
   close(): void
 }

@@ -111,7 +111,9 @@ fn lead_recovers_a_bad_batch_and_independent_qa_completes_the_delivery() {
             json!({"action":action, "target_id":qa, "text":"协助制作"}),
         )
         .unwrap_err();
-        assert!(err.to_string().contains("独立复核人"));
+        assert!(err
+            .to_string()
+            .contains(tr("independent reviewer", "独立复核人")));
     }
     let batch = json!({"action":"delegate","text":"实现并检查","assignments":[
         {"target_id":dev,"text":"制作网页","requires_write":true},
@@ -121,7 +123,7 @@ fn lead_recovers_a_bad_batch_and_independent_qa_completes_the_delivery() {
     assert_eq!(t.work.len(), 1);
     let retry = next(&mut t);
     assert_eq!(retry.bot_id, lead.bot_id);
-    assert!(retry.write && retry.instruction.contains("保存"));
+    assert!(retry.write && retry.instruction.contains(tr("Save the files", "保存")));
     assert!(act(&mut t, &retry, batch).is_err());
     act(
         &mut t,
@@ -197,6 +199,102 @@ fn reviewer_authority_is_checked_at_proposal_and_at_confirmation() {
     assert!(t.goals.is_empty());
     t.invalidate_proposals(Some(&qa));
     assert_eq!(t.proposals[0].status, "outdated");
+}
+
+#[test]
+fn published_text_can_be_revised_only_by_explicit_selection() -> Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(new_id());
+    let source = root.join("managed").join(new_id());
+    fs::create_dir_all(&source)?;
+    let source = source.to_str().unwrap();
+    let mut t = team();
+    let initial = ask(&mut t, 0, "要搬家了，帮我列个清单");
+    let plan = propose(
+        &mut t,
+        &initial,
+        json!({"title":"搬家清单","objective":"列出要做的事"}),
+    )?;
+    approve(&mut t, &plan)?;
+    let author = next(&mut t);
+    t.goals[0].workspace =
+        workspace::prepare(&root, &t.project_id, source, Some(&t.goals[0]), None, "v1")?;
+    let text = "- [ ] 联系搬家公司\n- [ ] 打包衣服";
+    let delivery = json!({"action":"deliver","text":text,"evidence":["逐项核对"]});
+    let manifest = delivery::capture(&root, &t, &author, &delivery)?.unwrap();
+    act(&mut t, &author, delivery)?;
+    delivery::record(&mut t, &author, manifest)?;
+    let original = t.goals[0].clone();
+    assert!(t.text_delivery(&original));
+    assert!(t.default_base().is_none());
+    assert!(original.artifacts.is_empty());
+
+    let mut edit = ask(&mut t, 0, "再加上水电的事");
+    edit.goal_id = Some(original.id.clone());
+    assert_eq!(data(&t, &edit)["goals"][0]["can_continue"], true);
+    let revision = propose(&mut t, &edit, json!({"objective":"补充水电安排"}))?;
+    assert_eq!(revision["base_goal_id"], original.id);
+    assert_eq!(t.goals.len(), 1);
+    approve(&mut t, &revision)?;
+    let owner = next(&mut t);
+    let copy = workspace::prepare(
+        &root,
+        &t.project_id,
+        source,
+        Some(&t.goals[1]),
+        Some(&original),
+        "v2",
+    )?;
+    assert_ne!(copy, original.workspace);
+    assert_eq!(fs::read_dir(copy)?.count(), 0);
+    assert_eq!(data(&t, &owner)["base"]["published_text"], text);
+    assert!(data(&t, &owner)["base"]["artifacts"].is_null());
+    assert_eq!(t.goals[0].result, text);
+    assert_eq!(t.goals[0].status, "delivered");
+
+    let mut other = owner.clone();
+    other.bot_id = t.bots[2].id.clone();
+    assert!(data(&t, &other)["base"]["published_text"].is_null());
+    t.goals[0].result = "迁".repeat(9000);
+    assert_eq!(
+        data(&t, &owner)["base"]["published_text"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        8000
+    );
+    for invalid in [
+        Goal {
+            client_id: "external:test".into(),
+            ..original.clone()
+        },
+        Goal {
+            client_id: "schedule:test".into(),
+            ..original.clone()
+        },
+        Goal {
+            source_revision: t.source_revision + 1,
+            ..original.clone()
+        },
+        Goal {
+            result: " ".into(),
+            ..original.clone()
+        },
+        Goal {
+            delivery_hash: "a".repeat(64),
+            ..original.clone()
+        },
+    ] {
+        t.goals[0] = invalid;
+        assert!(t.delivery_base(&original.id).is_err());
+        assert!(data(&t, &owner)["base"]["published_text"].is_null());
+    }
+    t.goals[0] = original;
+    t.goals[0].read_only = true;
+    assert!(!t.text_delivery(&t.goals[0]));
+    fs::remove_dir_all(root)?;
+    Ok(())
 }
 
 #[test]
@@ -304,7 +402,10 @@ fn secretary_can_find_an_older_result_and_sees_limits_but_no_private_error() {
     assert!(result.starts_with("开头") && result.ends_with("未测真机"));
     assert_eq!(result.chars().count(), 3200);
     assert_eq!(goals.iter().filter(|g| !g["delivery"].is_null()).count(), 3);
-    assert!(goals[1]["summary"].as_str().unwrap().contains("负责人接手"));
+    assert!(goals[1]["summary"]
+        .as_str()
+        .unwrap()
+        .contains(tr("take over", "负责人接手")));
     assert!(!response.to_string().contains("private-runtime-path"));
 }
 

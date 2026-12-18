@@ -18,7 +18,7 @@ pub(super) struct ScheduleChange {
 }
 
 impl Schedule {
-    fn next(&self, after: DateTime<Utc>) -> Result<String> {
+    pub(super) fn next(&self, after: DateTime<Utc>) -> Result<String> {
         if self.kind == "reminder" {
             ensure!(
                 self.next_at.parse::<DateTime<Utc>>()? > after,
@@ -392,10 +392,10 @@ impl Team {
     }
 
     pub(super) fn scheduled_at(&mut self, time: DateTime<Utc>) -> Result<bool> {
-        let mut changed = false;
         if !self.settings.enabled {
             return Ok(false);
         }
+        let mut changed = self.ring_calls(time)?;
         for s in self.schedules.clone().iter().filter(|s| s.enabled) {
             if s.next_at.parse::<chrono::DateTime<Utc>>()? > time {
                 continue;

@@ -30,7 +30,7 @@ require reimplementing the SDK control protocol.
 
 Public references: [Codex App Server](https://learn.chatgpt.com/docs/app-server),
 [Claude Agent SDK](https://platform.claude.com/docs/en/agent-sdk/overview).
-The implementation uses installed public definitions for Codex `0.177.4` and
+The implementation uses installed public definitions for Codex `0.178.0` and
 Claude Agent SDK `0.3.257`. Inspect the exact Codex wire contract with
 `codex app-server generate-ts --out <temporary-directory>`.
 

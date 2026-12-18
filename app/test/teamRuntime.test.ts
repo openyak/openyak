@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { TeamTurn, teamEnvironment } from '../src/main/runtime/team.ts'
+import { TeamTurn, teamEnvironment, type TeamProfile } from '../src/main/runtime/team.ts'
 import { claudeTeamOptions, claudeTeamServer } from '../src/main/runtime/team-claude.ts'
 import { openCodexTeamThread } from '../src/main/runtime/team-codex.ts'
+import { previewAnswer } from '../src/main/runtime/codex-prediction.ts'
 import { CodexDriver } from '../src/main/runtime/codex.ts'
 import { CustomTeamDriver } from '../src/main/runtime/custom.ts'
 import { object, type ObjectValue, type RuntimeSink } from '../src/main/runtime/protocol.ts'
@@ -332,6 +333,79 @@ test('Codex exposes only team_propose to enabled dialogs without file access or 
   }
 })
 
+test('Only the default interactive chat uses supported low effort, without changing configured choices', async () => {
+  const { sink } = fixture()
+  async function effort(profile: TeamProfile, configured = '', config = {}, levels = ['minimal', 'low', 'high']) {
+    const request = async (method: string, params: ObjectValue) => {
+      if (method === 'model/list') return { data: [{
+        model: 'chosen', isDefault: true,
+        supportedReasoningEfforts: levels.map(reasoningEffort => ({ reasoningEffort })),
+      }] }
+      if (method === 'config/read') return { config }
+      if (method === 'mcpServerStatus/list') return { data: [] }
+      assert.equal(method, 'thread/start')
+      return {
+        thread: { id: 'dialog' }, model: 'chosen', reasoningEffort: 'medium', approvalPolicy: 'never',
+        sandbox: { type: 'readOnly', networkAccess: false },
+        activePermissionProfile: { id: params.permissions },
+      }
+    }
+    return (await openCodexTeamThread({ request } as never, process.cwd(), configured, new TeamTurn(profile, sink))).callEffort
+  }
+  assert.equal(await effort(dialog), 'low')
+  assert.equal(await effort(dialog, 'chosen'), undefined)
+  assert.equal(await effort(dialog, '', { model_reasoning_effort: 'high' }), undefined)
+  assert.equal(await effort(dialog, '', {}, ['medium']), undefined)
+  assert.equal(await effort({ ...dialog, proposals: false }), undefined)
+  assert.equal(await effort({ tools: true, write: false }), undefined)
+})
+
+test('Spoken Codex replies lower effort only for the actual model and keep its sandbox', async () => {
+  const { sink } = fixture()
+  const spoken = { tools: false, write: false, callReply: true }
+  for (const invalid of [{ tools: true }, { write: true }, { proposals: true }, { predictions: true }])
+    assert.throws(() => new TeamTurn({ ...spoken, ...invalid }, sink), /read-only/)
+  const open = async (
+    levels: string[], model = '', actual = 'chosen', current = 'high', callReply = true,
+  ) => {
+    const rpc = {
+      async request(method: string, p: ObjectValue) {
+        if (method === 'model/list') {
+          if (model === 'offline') throw new Error('No catalog')
+          if (!p.cursor) return { data: [{ model: 'unrelated' }], nextCursor: '2' }
+          return { data: [{
+            model: 'chosen', id: 'chosen-id', isDefault: true,
+            supportedReasoningEfforts: levels.map(reasoningEffort => ({ reasoningEffort })),
+          }] }
+        }
+        if (method === 'config/read') return { config: {} }
+        if (method === 'mcpServerStatus/list') return { data: [] }
+        assert.equal(method, 'thread/start')
+        assert.equal(p.model, model || 'chosen')
+        assert.equal(p.serviceTier, undefined)
+        assert.equal(p.ephemeral, true)
+        assert.equal(p.dynamicTools, undefined)
+        assert.deepEqual(p.environments, [])
+        return {
+          thread: { id: 'isolated' }, model: actual, reasoningEffort: current, approvalPolicy: 'never',
+          sandbox: { type: 'readOnly', networkAccess: false },
+          activePermissionProfile: { id: p.permissions },
+        }
+      },
+    }
+    return (await openCodexTeamThread(
+      rpc as never, process.cwd(), model, new TeamTurn({ ...spoken, callReply }, sink),
+    )).callEffort
+  }
+  assert.equal(await open(['low', 'high']), 'low')
+  assert.equal(await open(['low', 'minimal'], 'chosen-id'), 'minimal')
+  assert.equal(await open(['medium', 'high']), undefined)
+  assert.equal(await open(['low'], 'offline'), undefined)
+  assert.equal(await open(['low'], '', 'different'), undefined)
+  assert.equal(await open(['low'], '', 'chosen', 'none'), undefined)
+  assert.equal(await open(['low'], '', 'chosen', 'high', false), undefined)
+})
+
 test('Codex accepts only the active parent thread and turn as team tool caller', async () => {
   const { sink, turn, actions } = fixture()
   turn.begin()
@@ -397,13 +471,20 @@ test('custom CLI uses one trusted executable and keeps host credentials outside 
 function predictionFixture(profile: ConstructorParameters<typeof TeamTurn>[0] = { ...dialog, predictions: true }) {
   const { sink, parts, actions } = fixture()
   const raw: unknown[] = []
-  sink.event = (type, event) => { if (type === 'provider.raw') raw.push(event) }
+  const previews: unknown[] = []
+  sink.event = (type, event) => {
+    if (type === 'provider.raw') raw.push(event)
+    if (type === 'team.reply') previews.push(event)
+  }
   const driver = new CodexDriver(sink)
   const team = new TeamTurn(profile, sink)
   const starts: ObjectValue[] = []
+  const sent: ObjectValue[] = []
   Object.assign(driver, {
     team, threadId: 'parent',
     rpc: {
+      send(message: ObjectValue) { sent.push(message) },
+      close() {},
       request(method: string, input: ObjectValue) {
         assert.equal(method, 'turn/start')
         starts.push(input)
@@ -420,8 +501,38 @@ function predictionFixture(profile: ConstructorParameters<typeof TeamTurn>[0] = 
     receive('turn/completed', { turn: { id: 'turn', status, items } })
     return result
   }
-  return { team, parts, actions, raw, starts, receive, finish }
+  return { team, parts, actions, raw, previews, starts, receive, finish, driver, sent, result }
 }
+
+test('an acknowledged read-only proposal ends the host dialog without a second generation', async () => {
+  const stage = async (profile = dialog, args: unknown = goal, tool = 'team_propose') => {
+    const run = predictionFixture(profile)
+    await (run.driver as unknown as { request(v: unknown): Promise<void> }).request({
+      id: 'call', method: 'item/tool/call', params: {
+        threadId: 'parent', turnId: 'turn', tool, arguments: args, callId: 'proposal',
+      },
+    })
+    return run
+  }
+  const item = { type: 'dynamicToolCall', id: 'proposal', tool: 'team_propose', status: 'completed', success: true }
+  const direct = await stage()
+  assert.equal(object(direct.sent[0].result).success, true)
+  direct.receive('item/completed', { turnId: 'turn', item })
+  assert.deepEqual(await direct.result, { stopReason: 'end_turn', _meta: { completedBy: 'team_propose' } })
+  assert.deepEqual(direct.actions, [goal])
+  const interrupted = await stage()
+  interrupted.receive('item/completed', { threadId: 'child', turnId: 'turn', item })
+  interrupted.receive('item/completed', { turnId: 'stale', item })
+  for (const patch of [{ id: 'other' }, { success: false }, { status: 'failed' }])
+    interrupted.receive('item/completed', { turnId: 'turn', item: { ...item, ...patch } })
+  assert.equal((await interrupted.finish(undefined, 'interrupted')).stopReason, 'cancelled')
+  const rejected = await stage(dialog, {})
+  rejected.receive('item/completed', { turnId: 'turn', item })
+  assert.equal((await rejected.finish(undefined, 'interrupted')).stopReason, 'cancelled')
+  const work = await stage({ ...team, proposals: false }, delivery, 'team_action')
+  work.receive('item/completed', { turnId: 'turn', item })
+  assert.equal((await work.finish(undefined, 'interrupted')).stopReason, 'cancelled')
+})
 
 test('Codex separates the suggested follow-up from the visible reply in a single turn', async () => {
   const { parts, actions, raw, starts, receive, finish } = predictionFixture()
@@ -486,4 +597,103 @@ test('Codex drops interrupted, malformed or unsafe hints, and prioritizes staged
     assert.equal((await run.finish(JSON.stringify({ answer: 'Ready', next_prompt }))).prediction, undefined)
     assert.equal(object(run.parts[0]).text, 'Ready')
   }
+})
+
+test('every incomplete JSON prefix exposes at most the public answer, in either field order', () => {
+  const next_prompt = 'Private "answer":"must stay hidden"'
+  const answer = '首段\n"quote" and \\path 👋'
+  for (const fields of [{ answer, next_prompt }, { next_prompt, answer }]) {
+    const raw = JSON.stringify(fields).replace('👋', '\\ud83d\\udc4b')
+    for (let i = 0; i <= raw.length; ++i) {
+      const partial = previewAnswer(raw.slice(0, i))
+      assert.ok(answer.startsWith(partial))
+      assert.ok(partial.isWellFormed())
+    }
+    assert.equal(previewAnswer(raw), answer)
+  }
+  assert.equal(previewAnswer('{"changes":[{"answer":"not for the room"}]}'), '')
+  assert.equal(previewAnswer('{"next_prompt":null, "answer":"Hi'), 'Hi')
+  assert.equal(previewAnswer('{"answer": "Hi\\u2'), 'Hi')
+  assert.equal(previewAnswer('{"answer": "Hi\\'), 'Hi')
+  assert.equal(previewAnswer('{"answer": "Hi\\x'), 'Hi')
+})
+
+test('Codex streams only sanitized answer snapshots before the final turn and persists once', async () => {
+  const run = predictionFixture()
+  run.receive('item/started', { item: { id: 'c', type: 'agentMessage', phase: 'commentary', text: 'scratch' } })
+  run.receive('item/agentMessage/delta', { itemId: 'c', delta: 'scratch' })
+  run.receive('item/agentMessage/delta', { threadId: 'child', itemId: 'a', delta: 'private' })
+  run.receive('item/reasoning/textDelta', { itemId: 'r', delta: 'thought' })
+  run.receive('item/agentMessage/delta', { itemId: 'a', delta: '{"answer":' })
+  assert.deepEqual(run.previews, [])
+  run.receive('item/agentMessage/delta', { itemId: 'a', delta: '"Hello' })
+  assert.deepEqual(run.previews, [{ text: 'Hello' }])
+  run.receive('item/agentMessage/delta', { itemId: 'a', delta: ' there", "next_prompt":"secret"}' })
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(run.previews, [{ text: 'Hello' }, { text: 'Hello there' }])
+  assert.equal(run.parts.some(part => object(part).type === 'text'), false)
+  assert.equal((await run.finish()).prediction, 'secret')
+  const answers = run.parts.filter(part => object(part).type === 'text')
+  assert.equal(answers.length, 1)
+  assert.equal(object(answers[0]).text, 'Hello there')
+})
+
+test('plain replies stream, staged proposals preview only their explanation, and work stays separate', async () => {
+  const plain = predictionFixture(dialog)
+  plain.receive('item/completed', { item: { id: 'i', type: 'agentMessage', phase: 'commentary', text: 'hidden' } })
+  plain.receive('item/reasoning/textDelta', { itemId: 'a', delta: 'thought' })
+  plain.receive('item/agentMessage/delta', { itemId: 'a', delta: 'Plain response' })
+  assert.deepEqual(plain.parts.filter(p => object(p).type === 'text').map(p => object(p).text), ['Plain response'])
+  assert.deepEqual(plain.previews, [{ text: 'Plain response' }])
+  await plain.finish()
+  const proposed = predictionFixture()
+  assert.equal((await proposed.team.stage(goal)).ok, true)
+  proposed.receive('item/agentMessage/delta', { itemId: 'a', delta: 'unrelated completion' })
+  await proposed.finish()
+  assert.deepEqual(proposed.previews, [{ text: goal.text, preparing: true }])
+  const work = predictionFixture(team)
+  await work.finish('internal')
+  assert.deepEqual(work.previews, [])
+})
+
+test('a late steer acknowledgement cannot mark a correction handled by an older proposal', async () => {
+  const run = predictionFixture(dialog)
+  let acknowledge!: (reply: ObjectValue) => void
+  const reply = new Promise<ObjectValue>(resolve => { acknowledge = resolve })
+  Object.assign(run.driver, { rpc: { request: () => reply, close() {} } })
+  const correction = run.driver.steer('Only plan for the weekend')
+  assert.deepEqual(await run.team.stage(goal), { ok: true })
+  acknowledge({ turnId: 'turn' })
+  await assert.rejects(correction, /active turn changed/)
+  await run.finish(undefined, 'interrupted')
+})
+
+test('steering uses the active parent turn, unchanged permissions and one text block', async () => {
+  const { sink } = fixture()
+  const driver = new CodexDriver(sink)
+  const requests: ObjectValue[] = []
+  Object.assign(driver, {
+    team: new TeamTurn(team, sink), threadId: 'owner-thread',
+    rpc: {
+      async request(method: string, params: ObjectValue) {
+        if (method === 'turn/start') return { turn: { id: 'running' } }
+        assert.equal(method, 'turn/steer')
+        requests.push(params)
+        return { turnId: requests.length === 1 ? 'running' : 'wrong-turn' }
+      },
+    },
+  })
+  await assert.rejects(driver.steer('not started'))
+  const result = driver.prompt([{ type: 'text', text: 'Make an outline' }])
+  await driver.steer('Use two sections')
+  assert.deepEqual(requests, [{
+    threadId: 'owner-thread', expectedTurnId: 'running',
+    input: [{ type: 'text', text: 'Use two sections' }],
+  }])
+  await assert.rejects(driver.steer('late'), /active turn changed/)
+  const receive = (event: ObjectValue) => (driver as unknown as { receive(m: ObjectValue): void }).receive(event)
+  receive({ method: 'turn/completed', params: { threadId: 'owner-thread', turn: { id: 'running', status: 'completed' } } })
+  await result
+  await assert.rejects(driver.steer('finished'))
+  assert.equal(requests.length, 2)
 })

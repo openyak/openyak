@@ -1,0 +1,97 @@
+.tm-form .meeting-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-self: stretch;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-hover);
+}
+.tm-form .meeting-mode button {
+  padding-inline: 14px;
+  line-height: 1.25;
+  min-height: 30px;
+  height: auto;
+  color: var(--text-secondary);
+}
+.meeting-mode button:not([aria-pressed='true']):hover {
+  background: var(--bg-hover);
+}
+.meeting-mode button[aria-pressed='true'] {
+  background: light-dark(var(--bg), var(--tm-line));
+  box-shadow: 0 1px 2px #0002;
+  color: var(--text);
+  font-weight: 550;
+}
+.tm-grid.meeting-time {
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+}
+.meeting-attendees {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.meeting-attendees legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.tm-shell .meeting-attendees legend .tm-link {
+  padding-block: 3px;
+  font-size: 12px;
+}
+.meeting-attendees .live-picker {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 2px 12px;
+  overflow: auto;
+  max-height: clamp(144px, 35vh, 290px);
+  scrollbar-gutter: stable;
+}
+.tm-form .meeting-attendees .live-picker label {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 400;
+}
+.tm-form .meeting-attendees .live-picker input {
+  order: 1;
+  margin-inline-start: auto;
+}
+.meeting-notes {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.meeting-notes p {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  text-wrap: pretty;
+}
+.meeting-notes svg {
+  margin-top: 1.5px;
+}
+@media (max-width: 480px) {
+  .tm-grid.meeting-time {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meeting-mode button,
+  .meeting-attendees .live-picker label {
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+}
+@media (forced-colors: active) {
+  .meeting-mode button[aria-pressed='true'] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

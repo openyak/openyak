@@ -142,6 +142,7 @@ export type TeamProfile = NonNullable<OpenParams['team']>
 export class TeamTurn {
   readonly write: boolean
   readonly tools: boolean
+  readonly callReply: boolean
   readonly dynamicTool?: typeof workTool | typeof proposalTool
   private sink: RuntimeSink
   private controller?: AbortController
@@ -152,6 +153,9 @@ export class TeamTurn {
   constructor(profile: TeamProfile, sink: RuntimeSink) {
     if (profile.proposals && (profile.tools || profile.write))
       throw new Error('Proposals require a read-only dialog')
+    if (profile.callReply && (profile.tools || profile.write || profile.proposals || profile.predictions))
+      throw new Error('Live replies require a read-only turn without actions')
+    this.callReply = profile.callReply === true
     this.predictions = profile.predictions === true && profile.proposals === true
     this.tools = profile.tools === true
     this.write = this.tools && profile.write === true
@@ -162,14 +166,23 @@ export class TeamTurn {
   begin() {
     if (this.controller) throw new Error('Team attempts are single-use')
     this.controller = new AbortController()
+    this.sink.event(this.tools ? 'team.work.started' : 'team.dialog.started', {})
   }
 
   end() {
     this.controller?.abort()
   }
 
+  get canSteer() {
+    return this.controller?.signal.aborted === false && !this.busy && !this.staged
+  }
+
+  get canPreviewReply() {
+    return !this.tools && this.canSteer
+  }
+
   get wantsPrediction() {
-    return this.predictions && this.controller?.signal.aborted === false && !this.busy && !this.staged
+    return this.predictions && this.canPreviewReply
   }
 
   async stage(input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -198,6 +211,10 @@ export class TeamTurn {
       if (signal.aborted || result.ok !== true)
         return { ok: false, error: string(result.error) || 'Team action rejected' }
       this.staged = true
+      // A proposal's explanation is its public reply. Its arguments are never
+      // a preview, even when text happens to occur in a nested change.
+      if (!this.tools) this.sink.event('team.reply', { text: parsed.data.text, preparing: true })
+      else this.sink.event('team.work.staged', { action: parsed.data.action })
       return { ok: true }
     } finally {
       this.busy = false

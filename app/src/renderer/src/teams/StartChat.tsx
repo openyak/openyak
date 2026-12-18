@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PaperclipIcon } from '@phosphor-icons/react/dist/csr/Paperclip'
+import { Welcome } from './ChatHeading'
+import { useVoiceInput } from './useVoiceInput'
 import { IconArrowUp, IconFolder } from '../icons'
 import { t } from '../locale'
 import type { Project } from '../../../shared/protocol'
@@ -124,8 +126,9 @@ export function StartChat({ available, enableCodex, predictions, onCreated, manu
     key.current = crypto.randomUUID().replaceAll('-', '')
     try { localStorage.setItem(draftKey, value) } catch { /* keep in memory */ }
   }
-  const submit = async () => {
-    const request = text.trim()
+  const input = useRef<HTMLTextAreaElement>(null)
+  const submit = async (value: string) => {
+    const request = value.trim()
     if (!request || lock.current || !available) return
     lock.current = true
     setBusy(true)
@@ -133,11 +136,11 @@ export function StartChat({ available, enableCodex, predictions, onCreated, manu
     try {
       if (!await connection.check()) return
       // Project names are visible to the entire team. Never copy a private
-      // first message into a shared name before the owner approves a brief.
+      // first message into a shared name. Use the first approved goal instead.
       const date = new Date().toLocaleDateString(t('en-US', 'zh-CN'), { month: 'short', day: 'numeric' })
       const name = t(`New project · ${date}`, `新项目 · ${date}`)
       const project = await window.openyak.request<Project>('team.start', {
-        name, text: request, client_id: key.current, predictions,
+        name, auto_name: true, text: request, client_id: key.current, predictions,
       })
       try { localStorage.removeItem(draftKey) } catch { /* storage can be unavailable */ }
       onCreated(project)
@@ -148,20 +151,21 @@ export function StartChat({ available, enableCodex, predictions, onCreated, manu
       setBusy(false)
     }
   }
+  const voice = useVoiceInput(input, text, busy || !available, change, submit)
   return (
     <div className="tm-chat">
       <div className="tm-column empty tm-start">
-        <div className="tm-greeting">
-          <h2>{t('What would you like to do?', '你想做点什么？')}</h2>
-          <p className="tm-text">{t('I’m Maya, your project lead. Tell me what you have in mind. I’ll work out the details with you, and Alex will keep you updated.', '我是项目负责人林岚。说说你的想法，我来和你理清需求、按需找人，秘书程悦会帮你跟进。')}</p>
-        </div>
+        <Welcome title={t('What would you like to do?', '你想做点什么？')}>
+          {t('Maya will plan the project with you. Alex will keep you updated.',
+            '林岚和你一起定计划，程悦帮你跟进。')}
+        </Welcome>
         <div className="tm-compose-shell">
-          <form className="tm-compose" onSubmit={event => {event.preventDefault(); void submit()}}>
+          <form className="tm-compose" onSubmit={event => {event.preventDefault(); voice.submit()}}>
             <div className="tm-prompt-field">
-              <textarea autoFocus rows={2} maxLength={16000} readOnly={busy}
+              <textarea ref={input} autoFocus rows={2} maxLength={16000} readOnly={busy || voice.active}
                 aria-label={t('Your first message to Maya', '给林岚的第一条消息')}
-                placeholder={t('I run a café and keep ordering too much milk…', '比如，我开了一家咖啡店，每天都不知道该订多少牛奶…')}
-                value={text} onChange={event => change(event.target.value)}
+                placeholder={voice.placeholder ?? t('Describe what you need, or just start talking…', '从一个想法开始，打字或直接说…')}
+                value={voice.value} onChange={event => change(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                     event.preventDefault()
@@ -174,14 +178,16 @@ export function StartChat({ available, enableCodex, predictions, onCreated, manu
               <button type="button" className="tm-link" aria-label={t('Create project', '创建项目')} disabled={busy} onClick={manual}>
                 <IconFolder size={16} />{t('Set up manually', '手动创建项目')}
               </button>
-              <button type="submit" className="tm-send" aria-label={t('Send message', '发送消息')} disabled={busy || !available || !text.trim()}>
+              {voice.control}
+              {!voice.active && <button type="submit" className="tm-send" aria-label={t('Send message', '发送消息')} disabled={!voice.canSubmit}>
                 <IconArrowUp size={22}/>
-              </button>
+              </button>}
             </div>
           </form>
+          {voice.notice}
           {!available && <EnableCodex enable={enableCodex} />}
           {connection.notice}
-          <p className="tm-sub">{t('Sending creates a project. Messages go to Codex and may use your plan allowance.', '发送后自动创建项目。消息将发给 Codex，可能消耗账号额度。')}</p>
+          <p className="tm-sub">{t('Sending starts a project and may use your Codex allowance.', '发送后创建项目。消息将发给 Codex，可能消耗账号额度。')}</p>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { JsonRpcProcess } from './json-rpc.ts'
 import { codexApproval } from './approval.ts'
 import { TeamTurn, teamEnvironment } from './team.ts'
 import { openCodexTeamThread, teamCodexArgs } from './team-codex.ts'
-import { parsePredictedReply, predictionSchema } from './codex-prediction.ts'
+import { parsePredictedReply, predictionSchema, previewAnswer } from './codex-prediction.ts'
 import {
   array,
   object,
@@ -23,11 +23,16 @@ export class CodexDriver implements NativeDriver {
   private rpc: JsonRpcProcess | null = null
   private threadId = ''
   private turnId = ''
+  private starting?: Promise<void>
   private cwd = ''
   private values: ObjectValue = {}
   private defaultPolicy: ObjectValue = {}
   private team?: TeamTurn
   private structuredReply = false
+  private proposalCall?: string
+  private preview = ''
+  private previewKey = ''
+  private previewTimer?: ReturnType<typeof setTimeout>
   private usage?: unknown
   private models: ObjectValue[] = []
   private skills: ObjectValue[] = []
@@ -86,6 +91,7 @@ export class CodexDriver implements NativeDriver {
       const opened = await openCodexTeamThread(this.rpc, p.cwd, string(this.values.model), this.team)
       this.threadId = string(object(opened.thread).id)
       if (!this.threadId) throw new Error('Codex returned no team thread ID')
+      if (opened.callEffort) this.values.thought_level = opened.callEffort
       // Keep the validated thread profile. Re-supplying its ephemeral name
       // on turn/start would ask Codex to find it in the user's on-disk config.
       this.defaultPolicy = { approvalPolicy: 'never' }
@@ -230,6 +236,7 @@ export class CodexDriver implements NativeDriver {
   async prompt(blocks: ObjectValue[]): Promise<ObjectValue> {
     if (this.pending) throw new Error('A message is already running')
     this.team?.begin()
+    this.proposalCall = undefined
     this.structuredReply = this.team?.wantsPrediction === true
     this.parts.clear()
     this.usage = undefined
@@ -261,7 +268,7 @@ export class CodexDriver implements NativeDriver {
     // turn/start uses SandboxPolicy, while thread/start uses SandboxMode.
     const { sandbox: _sandbox, ...turnOptions } = options
     void _sandbox
-    void this.rpc!.request('turn/start', {
+    this.starting = this.rpc!.request('turn/start', {
       threadId: this.threadId,
       input,
       ...(this.structuredReply ? { outputSchema: predictionSchema } : {}),
@@ -298,7 +305,10 @@ export class CodexDriver implements NativeDriver {
         this.pending?.reject(e)
         this.pending = null
       })
-    return completion.finally(() => this.team?.end())
+    return completion.finally(() => {
+      clearTimeout(this.previewTimer)
+      this.team?.end()
+    })
   }
   private publishDialog(turn: ObjectValue) {
     // Codex can send the final text in deltas, an item or the completed turn.
@@ -399,6 +409,28 @@ export class CodexDriver implements NativeDriver {
       this.turnId = ''
       this.abortRequests()
     }
+    // A confirmed team_propose tool result is the entire output of this
+    // single-use, read-only dialog. End the host turn at that boundary,
+    // before Codex generates a redundant closing message. Core still
+    // revalidates the stored draft and requires a separate owner decision.
+    // Older servers without an explicit tool acknowledgement fall through.
+    if (method === 'item/completed' && this.proposalCall && this.pending && !this.cancelRequested &&
+        tid === this.threadId && p.turnId === this.turnId) {
+      const item = object(p.item)
+      if (item.type === 'dynamicToolCall' && item.id === this.proposalCall &&
+          item.tool === 'team_propose' && item.status === 'completed' && item.success === true) {
+        this.pending.resolve({
+          stopReason: 'end_turn',
+          _meta: { completedBy: 'team_propose', ...(this.usage ? { usage: this.usage } : {}) },
+        })
+        this.pending = null
+        this.proposalCall = undefined
+        this.turnId = ''
+        this.close()
+        this.rpc = null
+        return
+      }
+    }
     if (method === 'item/started' || method === 'item/completed')
       this.item(object(p.item), method === 'item/completed')
     if (
@@ -412,7 +444,7 @@ export class CodexDriver implements NativeDriver {
       const part: Part = {
         type: thought ? 'thought' : 'text',
         text:
-          (old?.type === 'text' || old?.type === 'thought' ? old.text : '') +
+          (old?.type === (thought ? 'thought' : 'text') ? old.text : '') +
           string(p.delta),
         message_id: key,
         ...(old && '_meta' in old ? { _meta: old._meta } : {}),
@@ -431,14 +463,39 @@ export class CodexDriver implements NativeDriver {
     }
     if (method === 'turn/plan/updated') this.sink.event('plan.updated', p)
   }
+  // Only sanitized public text crosses the preview channel. Each update
+  // replaces the preceding one so an edited answer cannot duplicate itself.
+  private flushPreview() {
+    this.previewTimer = undefined
+    if (!this.pending || this.cancelRequested || !this.team?.canPreviewReply) return
+    const part = this.parts.get(this.previewKey)
+    if (part?.type !== 'text' || object(part._meta?.codex).phase === 'commentary') return
+    const text = previewAnswer(part.text)
+    if (text === this.preview) return
+    this.preview = text
+    this.sink.event('team.reply', { text })
+  }
   private put(key: string, part: Part) {
     this.parts.set(key, part)
-    if (this.structuredReply && part.type === 'text') return
+    if (this.team && !this.team.tools && part.type === 'text') {
+      if (object(part._meta?.codex).phase === 'commentary') return
+      if (this.team.canPreviewReply) {
+        this.previewKey = key
+        if (!this.preview) this.flushPreview()
+        else this.previewTimer ??= setTimeout(() => this.flushPreview(), 30)
+      }
+      if (this.structuredReply) return
+    }
     this.sink.part(key, part)
   }
   private item(item: ObjectValue, done: boolean) {
     const id = string(item.id),
       type = string(item.type)
+    // A tool can fail while Codex continues the same assignment. Signal
+    // the next generation once, even if it produces no public text.
+    if (!done && (type === 'agentMessage' || type === 'reasoning') && this.pending &&
+        !this.cancelRequested && this.team?.tools && this.team.canSteer)
+      this.sink.event('team.work.continued', {})
     if (type === 'agentMessage') {
       const old = this.parts.get(id)
       this.put(id, {
@@ -572,6 +629,9 @@ export class CodexDriver implements NativeDriver {
         const reply = valid
           ? await this.team.stage(p.arguments)
           : { ok: false, error: 'Team tool does not belong to this turn' }
+        if (reply.ok && !this.team.tools && p.tool === 'team_propose' && !this.cancelRequested &&
+            !controller.signal.aborted && this.pending && this.turnId === p.turnId)
+          this.proposalCall = string(p.callId)
         result = {
           contentItems: [{ type: 'inputText', text: JSON.stringify(reply) }],
           success: reply.ok,
@@ -680,6 +740,28 @@ export class CodexDriver implements NativeDriver {
   private abortRequests() {
     for (const c of this.approvals.values()) c.abort()
     this.approvals.clear()
+  }
+  async steer(text: string) {
+    const active = this.pending
+    if (!this.turnId) await this.starting
+    if (!this.team?.canSteer || !this.rpc || !active || active !== this.pending ||
+        this.cancelRequested || !this.turnId || !text.trim())
+      throw new Error('No active team turn to steer')
+    // The caller only supplies text. Never accept a thread, turn, tool,
+    // sandbox override or extra input block from a renderer.
+    const expectedTurnId = this.turnId
+    const result = await this.rpc.request('turn/steer', {
+      threadId: this.threadId,
+      expectedTurnId,
+      input: [{ type: 'text', text }],
+    })
+    // A proposal can be staged while the steer is in flight. Its contents
+    // predate this acknowledgement. Let Core retry the correction as a
+    // fresh dialog instead of marking it handled by the old plan.
+    if (result.turnId !== expectedTurnId ||
+        (this.team.dynamicTool?.name === 'team_propose' &&
+          (active !== this.pending || this.turnId !== expectedTurnId || this.cancelRequested || !this.team.canSteer)))
+      throw new Error('The active turn changed')
   }
   async cancel() {
     this.team?.end()

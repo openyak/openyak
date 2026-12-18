@@ -4,6 +4,8 @@ import { link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import JSZip from 'jszip'
+import { workbookPreview } from '../src/main/workbook-preview.ts'
 import { exportGoalFile, goalWorkspace, loadGoalPreview } from '../src/main/goal-file.ts'
 import { canPreviewGoalFile, goalPreviewType } from '../src/shared/goalFile.ts'
 import type { Goal } from '../src/shared/team.ts'
@@ -130,4 +132,79 @@ test('native export cancellation, complete bytes and tamper checks preserve exis
     return { canceled: true }
   }))
   assert.equal(asked, false)
+})
+
+async function workbook(xml: string, target = 'worksheets/sheet2.xml') {
+  const zip = new JSZip()
+  zip.file('xl/_rels/workbook.xml.rels', `<Relationships>
+    <Relationship Type="r/worksheet" Id="one" Target="worksheets/sheet1.xml"/>
+    <Relationship Type="r/worksheet" Id="two" Target="${target}"/>
+  </Relationships>`)
+  zip.file('xl/workbook.xml', `<workbook xmlns:r="r"><sheets>
+    <sheet name="private" r:id="one" state="hidden"/>
+    <sheet name="Milk &amp; tea" r:id="two"/>
+  </sheets></workbook>`)
+  zip.file('xl/sharedStrings.xml', '<sst><si><r><t>牛</t></r><r><t>奶</t></r></si></sst>')
+  zip.file('xl/styles.xml', `<styleSheet><fills>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFF3D2"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="153F36"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="url(https://private)"/></patternFill></fill>
+  </fills><cellXfs><xf fillId="0"/><xf fillId="1"/><xf fillId="2"/></cellXfs></styleSheet>`)
+  zip.file('xl/worksheets/sheet1.xml', '<worksheet><row><c><v>private</v></c></row></worksheet>')
+  zip.file('xl/worksheets/sheet2.xml', xml)
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+}
+
+test('XLSX preview is read-only, respects hidden content, cache and bounds, and preserves export bytes', async t => {
+  const { request, goal, root, dir } = await fixture(t)
+  const name = '进货表.XLSX'
+  const bytes = await workbook(`<worksheet>
+    <cols><col min="5" max="7" hidden="1"/></cols>
+    <sheetData>
+      <row r="1"><c r="A1" t="inlineStr"><is><t>订单 &lt;script&gt; &amp; &lt;a&gt;</t></is></c></row>
+      <row r="2"><c r="A2" t="s"><v>0</v></c><c r="C2"><f>SUM(A2:B2)</f><v>4.5</v></c>
+        <c r="D2"><f>private</f><v/></c><c r="E2"><v>private</v></c><c r="AB2"><v>private</v></c></row>
+      <row r="3" hidden="true"><c r="A3"><v>private</v></c></row>
+      <row r="4"><c r="A4" s="0"/><c r="B4" s="1"/><c r="C4" s="2"/></row>
+      <row r="101"><c r="A101"><v>private</v></c></row>
+    </sheetData>
+    <mergeCells><mergeCell ref="A1:D1"/></mergeCells>
+    <hyperlinks><hyperlink ref="A2" location="https://private"/></hyperlinks></worksheet>`)
+  goal.artifacts = [name]
+  goal.artifact_hashes = { [name]: createHash('sha256').update(bytes).digest('hex') }
+  const file = path.join(root, name)
+  await writeFile(file, bytes)
+  assert.ok(canPreviewGoalFile(name))
+  assert.equal(canPreviewGoalFile('macro.xlsm'), false)
+  const preview = await loadGoalPreview(request, name)
+  assert.equal(preview.type, 'text/html; charset=utf-8')
+  assert.equal(preview.scripts, false)
+  const html = preview.bytes.toString('utf8')
+  assert.match(html, /Milk &amp; tea/)
+  assert.match(html, /colspan="4">订单 &lt;script&gt; &amp; &lt;a&gt;/)
+  assert.match(html, /牛奶<\/td><td colspan="1"><\/td><td colspan="1">4.5<\/td><td colspan="1">—/)
+  assert.match(html, /A1:P100/)
+  assert.match(html, /background:#FFF3D2;color:#111/)
+  assert.match(html, /background:#153F36;color:#fff/)
+  assert.doesNotMatch(html, /private|https?:|<script|<a\b|SUM|scope="col">[E-G]</)
+  const target = path.join(dir, 'export.xlsx')
+  await exportGoalFile(request, name, async () => ({ canceled: false, filePath: target }))
+  assert.deepEqual(await readFile(target), bytes)
+  await writeFile(file, 'altered')
+  await assert.rejects(loadGoalPreview(request, name), /不一致/)
+})
+
+test('XLSX preview rejects invalid ZIPs, external targets, DTDs and oversized or forged expansion', async () => {
+  await assert.rejects(workbookPreview(Buffer.from('not a workbook')))
+  const invalidOffset = await workbook('<worksheet/>')
+  invalidOffset.writeUInt32LE(invalidOffset.length + 100, invalidOffset.length - 6)
+  await assert.rejects(workbookPreview(invalidOffset))
+  await assert.rejects(workbookPreview(await workbook('<worksheet/>', 'https://example.invalid')))
+  await assert.rejects(workbookPreview(await workbook('<!DOCTYPE worksheet><worksheet/>')))
+  const huge = await workbook('<worksheet>' + ' '.repeat(2 * 1024 * 1024) + '</worksheet>')
+  await assert.rejects(workbookPreview(huge))
+  const entry = huge.lastIndexOf(Buffer.from('xl/worksheets/sheet2.xml')) - 46
+  assert.equal(huge.readUInt32LE(entry), 0x02014b50)
+  huge.writeUInt32LE(80, entry + 24)
+  await assert.rejects(workbookPreview(huge))
 })

@@ -12,11 +12,23 @@ export const teamCodexArgs = [
   'multi_agent', 'plugins', 'shell_snapshot', 'skill_mcp_dependency_install',
 ].flatMap(feature => ['--disable', feature])
 
+async function catalogModel(rpc: JsonRpcProcess, model: string) {
+  let cursor: string | undefined
+  do {
+    const page = await rpc.request('model/list', { cursor })
+    const entry = array(page.data).find(m => model
+      ? m.model === model || m.id === model
+      : m.isDefault === true && (string(m.model) || string(m.id)))
+    if (entry) return entry
+    cursor = string(page.nextCursor)
+  } while (cursor)
+}
+
 export async function openCodexTeamThread(
   rpc: JsonRpcProcess,
   cwd: string,
   model: string,
-  team: TeamTurn,
+  team: Pick<TeamTurn, 'tools' | 'write' | 'dynamicTool' | 'callReply'>,
 ) {
   // On macOS the Codex :minimal runtime allowlist includes /private/tmp.
   // A workspace there cannot enforce read-only turns or exclude siblings.
@@ -25,18 +37,21 @@ export async function openCodexTeamThread(
     throw new Error('Codex requires team data outside /tmp on macOS. Use the default app data directory.')
   // A user's saved model may have left the current account's catalog. A
   // blank bot setting follows the installed runtime's advertised default.
-  if (!model) {
-    let cursor: string | undefined
-    do {
-      const page = await rpc.request('model/list', { cursor })
-      const preferred = array(page.data).find(entry => entry.isDefault === true)
-      model = string(preferred?.model) || string(preferred?.id)
-      cursor = string(page.nextCursor)
-    } while (!model && cursor)
+  // A configured model does not require the catalog. Look it up only for
+  // spoken turns, in parallel with opening the same isolated thread.
+  let configured: ObjectValue | undefined
+  if (model && team.callReply) {
+    // An optional, slow or unavailable lookup must never delay a call.
+    void catalogModel(rpc, model).then(entry => { configured = entry }, () => {})
   }
+  const [preferred, configResponse] = await Promise.all([
+    !model ? catalogModel(rpc, '') : undefined,
+    rpc.request('config/read', { cwd }),
+  ])
+  model ||= string(preferred?.model) || string(preferred?.id)
   // Codex merges configuration tables. An empty mcp_servers map would keep
   // user-configured servers, so turn off each one in this thread explicitly.
-  const effective = object((await rpc.request('config/read', { cwd })).config)
+  const effective = object(configResponse.config)
   const profile = 'openyak-' + randomUUID()
   const config: ObjectValue = {
     default_permissions: profile,
@@ -95,5 +110,17 @@ export async function openCodexTeamThread(
       throw new Error('Codex has external MCP servers enabled in team mode')
     cursor = string(page.nextCursor)
   } while (cursor)
-  return opened
+  // Only shorten the default read-only conversation. Respect explicit model
+  // and effort choices, and leave production, minutes and review untouched.
+  const quickDialog = !team.tools && team.dynamicTool?.name === 'team_propose' &&
+    preferred && !effective.model_reasoning_effort
+  const entry = preferred ?? configured
+  const actual = string(opened.model)
+  const current = string(opened.reasoningEffort) || string(entry?.defaultReasoningEffort)
+  const canReduce = (team.callReply || quickDialog) && entry && actual &&
+    (actual === entry.model || actual === entry.id) && current !== 'none' && current !== 'minimal'
+  const efforts = array(entry?.supportedReasoningEfforts)
+  const choices = team.callReply ? ['minimal', 'low'] : ['low']
+  const callEffort = canReduce ? choices.find(level => efforts.some(e => e.reasoningEffort === level)) : undefined
+  return { ...opened, thread: opened.thread, callEffort }
 }

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<title>OpenYak · 团队通话演示</title>
+<meta name="description" content="体验从一对一通话到多人讨论、私下核对纪要和秘书来电的过程。">
+<link rel="icon" href="../brandkit/logos/app-icon-1024.png">
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#17282b;background:#f5f6f6;--line:#dde3e3;--gray:#56666b;--blue:#006b97;--green:#11664e}
+body,h1,h2,h3,p{margin:0}
+button,input{font:inherit;color:inherit}
+button{background:white;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-height:44px;padding:9px 15px;font-size:14px;font-weight:550;transition:transform .16s,background .16s;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button:hover{transform:translateY(-1px);background:#f1f6f8}button:active{transform:translateY(1px)}
+button:disabled{cursor:default;opacity:.6;transform:none}
+:focus-visible{outline:3px solid #0177aa;outline-offset:3px}
+svg{height:19px;width:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+header,.row,.brand,.actions,.speaker,.meta,.person,.log,.choice,footer{display:flex;align-items:center;gap:12px}
+header,.row,footer{justify-content:space-between}
+header{padding:14px 4vw;background:white;border-bottom:1px solid var(--line)}
+.brand{font-size:18px;font-weight:650;gap:9px}.brand img{width:34px;height:34px}.brand span{font-weight:500;font-size:14px;color:var(--gray);border-left:1px solid var(--line);padding-left:15px;margin-left:6px}
+.actions{flex-wrap:wrap;gap:8px}
+.primary{background:#142f34;border-color:#142f34;color:white}.primary:hover{background:#254a51}
+.hot{background:#ffe996;border-color:#ffe996;color:#19292a}.hot:hover{background:#ffdf67}
+.red{background:#bc3738;color:white;border-color:#bc3738}.red:hover{background:#a22728}
+main{width:min(1180px,92vw);margin:clamp(20px,4vh,52px) auto}
+h1{font-size:clamp(22px,2.1vw,30px);letter-spacing:-.03em}h2{font-size:17px}h3{font-size:15px}small,.sub,footer,time{font-size:13px;color:var(--gray)}
+.meta{gap:8px;margin-top:5px;font-size:14px;color:var(--gray)}
+.dot{width:8px;height:8px;background:#168362;border-radius:50%}
+.clock{font:500 15px ui-monospace,monospace;color:var(--green)}
+.grid{display:grid;grid-template-columns:1.95fr 1fr;gap:18px;margin:22px 0 16px}
+.panel,aside,dialog{background:white;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.panel,aside{display:flex;flex-direction:column;min-width:0}
+.stage{background:#112e34;color:white;position:relative;text-align:center;padding:28px 6% 30px;min-height:295px;display:grid;justify-items:center;align-content:center;gap:13px;flex:1}
+.speaker{gap:24px}.avatar{display:grid;place-items:center;flex:none;font-size:17px;font-weight:590;width:44px;height:44px;border-radius:50%;background:var(--bg);color:#173339}
+.stage .avatar{width:82px;height:82px;font-size:32px;box-shadow:0 0 0 6px #ffffff16,0 0 0 13px #ffffff09}
+.stage p{max-width:28em;font-size:clamp(18px,1.6vw,23px);line-height:1.58;font-weight:500;text-wrap:pretty}
+.stage .who{color:#c2dcdd;font-size:14px;margin-top:4px}
+.wave{display:flex;align-items:center;gap:4px;height:50px;color:#83cfbf}
+.wave i{width:3px;background:currentColor;height:var(--h);border-radius:3px;opacity:var(--o)}
+.wave:last-child{transform:scaleX(-1)}
+.play .wave i{animation:talk .55s ease-in-out infinite alternate;animation-delay:var(--d)}
+@keyframes talk{to{transform:scaleY(.25)}}
+@keyframes enter{from{opacity:.3;transform:translateY(4px)}}
+.stage p,.log:last-child,dialog[open]{animation:enter .24s ease-out}
+.people{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--line)}
+.person{padding:7px 8px;gap:9px;flex:1;white-space:nowrap;justify-content:flex-start;text-align:left;border-color:transparent}
+.person b,.person small,.log b{display:block;font-size:13px}.person.active{background:#eef6f6}.person .avatar{width:36px;height:36px;font-size:15px}
+.prompt{padding:20px 24px 24px}.prompt .actions{margin-top:12px}
+aside{padding:21px 22px 0;height:100%;min-height:440px}
+.feed{flex:1;height:0;min-height:0;overflow:auto;margin:12px -8px 0;padding:0 8px;scrollbar-width:thin}
+.log{align-items:flex-start;gap:11px;margin:10px 0 20px;font-size:14px}.log .avatar{width:32px;height:32px;font-size:13px}.log b{margin:2px 0 4px;font-weight:600}.log p{color:#344a4e}
+.note{padding:16px 0 21px;border-top:1px solid var(--line);font-size:14px}.note p{margin-top:6px}
+.note h3{color:var(--green)}.note button{margin-top:12px}
+.notice{font-size:13px;color:var(--gray);padding:10px 12px;background:#f4f6f6;border-radius:9px;margin:9px 0 18px}
+footer{gap:12px;flex-wrap:wrap}footer button{background:transparent;border:none;padding:6px;color:var(--blue)}
+dialog{width:min(440px,94vw);max-height:92dvh;overflow:auto;padding:25px;color:inherit;box-shadow:0 20px 80px #001e2e33}
+dialog::backdrop{background:#0b212980;backdrop-filter:blur(3px)}
+dialog h2{font-size:21px;margin-bottom:12px}dialog p{margin:10px 0}
+dialog .actions{margin-top:20px;justify-content:flex-end}
+.choice{padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--blue);margin-left:auto}
+input[type=time]{padding:8px;border:1px solid var(--line);border-radius:8px;max-width:100%}
+.quote{background:#f1f6f6;padding:14px;border-radius:10px}.tag{color:#8d520b}
+@media(max-width:1000px){.grid{grid-template-columns:1.6fr 1fr}.person{flex-basis:40%}.stage{min-height:280px}.people{padding:12px}.wave i:nth-child(n+13){display:none}}
+@media(max-width:760px){.grid{display:block;margin-top:14px}.brand span{display:none}header{flex-wrap:wrap;padding:9px 4vw}.actions button{padding:9px 11px}header .actions button{font-size:13px;padding:8px}header .actions svg{display:none}.row{flex-wrap:wrap;gap:8px}aside{margin-top:15px;height:auto;min-height:0;padding:17px 16px 0}.feed{flex:auto;height:auto;max-height:320px}.prompt{padding:15px}.stage{padding:26px 14px;min-height:253px}.stage .avatar{height:62px;width:62px;font-size:25px}.wave{gap:3px}.stage p{font-size:18px}.people{gap:0}.person{padding:6px;gap:6px}.person small{font-size:12px}footer{gap:2px}.brand{font-size:16px}.brand img{width:28px;height:28px}h1{font-size:21px}.meta{font-size:13px}.person .avatar{height:32px;width:32px}}
+@media(max-width:370px){.wave i:nth-child(n+9){display:none}.person{padding:4px}.brand{width:100%}header .actions{width:100%}header button{flex:1}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<header>
+  <div class="brand"><img src="../brandkit/logos/app-icon-1024.png" alt="">OpenYak <span>团队通话</span></div>
+  <div class="actions"><button data-do="quick">快速通话</button><button data-do="plan" class="primary">预约会议</button></div>
+</header>
+<main id="main">
+  <div class="row"><div><h1>离线盘点 · 周五能上线吗？</h1><div class="meta"><span class="dot"></span><span id="status"></span><time class="clock"></time></div></div><div id="controls" class="actions"></div></div>
+  <div class="grid">
+    <section class="panel" aria-label="通话">
+      <div class="stage" aria-live="polite"></div>
+      <div class="people" aria-label="点名提问"></div>
+      <div class="prompt"></div>
+    </section>
+    <aside aria-label="会议记录"><div class="row"><h2>实时字幕</h2><small id="privacy"></small></div><div class="feed" role="log"></div><div class="note"></div></aside>
+  </div>
+  <footer><span>字幕原型 · 桌面版使用 Codex Live。此处使用预设对白，不采集音频，不会实际拨号或派工。</span><div class="actions"><button data-do="reset">重置演示</button></div></footer>
+</main>
+<dialog aria-labelledby="heading"></dialog>
+<script>
+const $=s=>document.querySelector(s)
+const people=[
+ ['乔安','PM','#ffeda3','周五能上吗？','如果只试一家店，周五可以验收。你希望试点，还是所有门店都上？'],
+ ['陈栩','开发','#a6dae8','断网后扫两次会怎样？','同一台机器能去重，两台机器同时离线的情况还没验证。'],
+ ['叶青','QA','#fac9ad','你发现了什么风险？','我测到两台机器联网后会重复入账。试点能限制在一台机器上吗？'],
+ ['程悦','秘书','#b8e6ce','现在需要我决定什么？','先定试点范围，再定周五是验收还是发布。我会把这两件事分开记。'],
+ ['林岚','CTO','#c7d4e0','你建议怎么安排？','先在一家店用一台设备验收。双机复测通过后，再讨论扩大范围。'],
+ ['你','主持人','#e3e9ec']
+]
+const glyph={
+ quick:'M6 3H3v4c0 7 7 14 14 14h4v-5l-5-2-2 2a14 14 0 0 1-6-6l2-2-2-5Z',
+ plan:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18m-13 5h3',
+ invite:'M14 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 8v8m-4-4h8',
+ end:'M2 16v-4a16 16 0 0 1 20 0v4l-5-1v-3a17 17 0 0 0-10 0v3Z'
+}
+const icon=k=>glyph[k]?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+glyph[k]+'"/></svg>':''
+document.querySelectorAll('header button').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.do)))
+const btn=(id,label,cls='')=>'<button data-do="'+id+'" class="'+cls+'">'+icon(id)+label+'</button>'
+const face=i=>'<span class="avatar" aria-hidden="true" style="--bg:'+people[i][2]+'">'+people[i][0][0]+'</span>'
+const wave='<span class="wave" aria-hidden="true">'+[5,10,7,13,9,17,25,11,20,9,15,33,24,15,29,42,18,35,52,23,11,20].map((v,i)=>'<i style="--h:'+v+'px;--o:'+(.34+i*.03)+';--d:-'+(i*13%41)/100+'s"></i>').join('')+'</span>'
+const dialog=$('dialog')
+let members,log,phase,decision,reviewed,busy,started,hand,submitted,booked,followUp
+function start(ids,example=false){
+ members=ids;log=[];phase='call';decision=reviewed=hand=submitted=followUp=false;busy=example;started=Date.now()
+ if(example)log.push([null,'你从与乔安的私聊中邀请了开发、QA 和秘书。只共享了本次议题。'],[5,'只试一家店。乔安，周五有把握吗？'],[0,'一家店可以争取周五验收。要不要上线，得先确认断网后会不会重复入账。'])
+ else ask(ids[0],false)
+ render()
+}
+function ask(i,play=true,resuming=false){
+ const [,role,,q,a]=people[i]
+ if(i===1&&busy){
+  log.push([5,'开发，'+q],[null,'陈栩正在运行测试。上次提交的进度显示单机去重已完成，双机尚未验证。'],[6,'单机去重已完成，双机结果待核实。'])
+ }else{
+  if(i===2)hand=false
+  if(i===1&&members.includes(2)&&!decision&&!log.some(l=>l[0]===2))hand=true
+  if(!resuming)log.push([5,role+'，'+q])
+  const answer=followUp&&i===2?'我又测了三次。单机都通过，双机有一次重复入账。我建议保留单机限制。':a
+  log.push([i,decision?(i===3?'已记下。周五只验收，不发布。双机问题另行跟进。':'按单店单机验收，发布仍需另行决定。'):answer])
+ }
+ if(play)render()
+}
+function tick(){
+ if(phase!=='call')return
+ const t=Math.floor((Date.now()-started)/1000)
+ $('.clock').textContent=[Math.floor(t/60),t%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+function render(){
+ const live=phase==='call',group=members.length>1,sec=members.includes(3),pm=members.includes(0)
+ $('#status').textContent=live?(group?'会议中 · 含你共 '+(members.length+1)+' 人':'与'+people[members[0]][0]+'单独通话'):'通话已结束'
+ if(live)tick();else $('.clock').textContent=''
+ $('#controls').innerHTML=live?((members.length<5?btn('invite','邀请成员'):'')+btn('end','挂断','red')):btn('quick','再次通话')
+ const [id,line]=log.at(-1)
+ const person=id===6?1:id
+ $('.stage').innerHTML='<div class="speaker">'+wave+face(person)+wave+'</div><div class="who">'+(id===6?'最近提交的进度 · 10 分钟前 · 待本人核实':people[id][0]+' · '+people[id][1])+'</div><p>'+line+'</p>'
+ $('.people').innerHTML=members.map(i=>'<button class="person '+(i===person?'active':'')+'" data-do="ask'+i+'" '+(live?'':'disabled')+'>'+face(i)+'<span><b>'+people[i][0]+' · '+people[i][1]+'</b><small>'+(live?(i===1&&busy?'测试中':i===2&&hand?'举手 · 有反例':i===3?'记录中':i===id?'刚刚发言':'旁听中'):'已离会')+'</small></span></button>').join('')
+ let label='点成员提问，或试试下面这句话',options=''
+ if(!live){
+  label=sec?'程悦 · 会后跟进':'通话小结 · 仅你可见'
+  options=btn('plan','预约复会','primary')+btn('quick','发起新通话')
+ }else if(decision){
+  label='已更正周五的安排，还没有派工。'
+  options=btn('end',sec?'挂断，查看纪要':'挂断，查看小结','primary')
+ }else if(!group){
+  options=btn('invite','把其他同事也叫来','primary')
+ }else if(id===6){
+  label='陈栩正在测试。要等他本人核实吗？'
+  options=btn('verify','等陈栩核实 · 模拟完成','primary')
+ }else if(hand){
+  label='叶青举手 · 她有一条双机测试的反例'
+  options=btn('ask2','叶青，你接着说','primary')+btn('defer','稍后再说')
+ }else if(id===2){
+  options=btn('decide','一家店、一台机，周五只验收，不发布','primary')
+ }else{
+  if(members.includes(1)&&id!==1)options=btn('ask1','开发，断网后扫两次会怎样？','primary')
+  else if(members.includes(2))options=btn('ask2','QA，有什么风险？','primary')
+  else options=btn('decide','周五只验收，不发布','primary')
+ }
+ if(live&&!decision&&group&&!options.includes('data-do="decide"'))options+=btn('decide','改口 · 只验收，不发布')
+ $('.prompt').innerHTML='<div class="sub">'+label+'</div><div class="actions">'+options+'</div>'
+ $('#privacy').textContent=group?'按入会时间共享':'仅限私聊'
+ $('.feed').innerHTML=log.filter(l=>l[0]!==6).map(([i,t])=>i===null?'<div class="notice">'+t+'</div>':'<div class="log">'+face(i)+'<div><b>'+people[i][0]+' · '+people[i][1]+'</b><p>'+t+'</p></div></div>').join('')
+ $('.feed').scrollTop=$('.feed').scrollHeight
+ let note=decision?'单店单机，周五只验收，不发布。':'周五是否发布？尚未决定。'
+ if(submitted)note+=' 已模拟交办验收准备。'
+ $('.note').innerHTML='<h3>'+(sec?'程悦的纪要':'你的笔记')+' · '+(reviewed?'已核对':decision?'决议草稿':'待决定')+'</h3><p>'+note+'</p>'+
+ (!live&&sec&&pm&&decision&&!reviewed?btn('review','让程悦私下找 PM 核对','primary'):'')+
+ (!live&&reviewed&&!submitted?btn('assign','查看交办草案','primary'):'')+
+ (!live&&decision&&(!sec||!pm)?'<p class="sub">秘书和 PM 都在场时，可演示私下核对。</p>':'')
+}
+function modal(title,body,actions){
+ dialog.innerHTML='<h2 id="heading">'+title+'</h2>'+body+'<div class="actions">'+actions+'</div>'
+ if(!dialog.open)dialog.showModal()
+}
+function picker(add){
+ const rows=people.slice(0,5).map(([name,role],i)=>add&&members.includes(i)?'':'<label class="choice">'+face(i)+name+' · '+role+'<input type="checkbox" value="'+i+'" '+((add&&i!==4)||(!add&&i===0)?'checked':'')+'></label>').join('')
+ modal(add?'邀请成员':'快速通话','<p class="sub">'+(add?'新成员只会看到议题“评估周五单店试点”和加入后的发言。':'勾选一人直拨，或多选发起会议。将替换当前演示。')+'</p>'+rows,btn('close','取消')+btn(add?'add':'dial',add?'分享议题并邀请':'拨号','primary'))
+}
+function plan(){
+ modal('请程悦预约复会','<p class="quote">“明天早上叫上乔安、陈栩和叶青，跟进离线盘点。到点打给我。”</p><p>明天 · 多伦多时间 · 15 分钟</p><label>开始时间　<input type="time" value="'+(booked||'09:00')+'" required></label><p class="sub">程悦发起应用内来电。原型只在本页模拟。</p>',btn('close','取消')+btn('book','确认预约','primary'))
+}
+function upcoming(){
+ modal('复会已预约','<p>明天 '+booked+' · 多伦多时间</p><p>离线盘点复测 · 程悦、乔安、陈栩、叶青</p><p class="sub">模拟来电后，接听会切换到复会演示。</p>',btn('close','稍后')+btn('plan','改时间')+btn('ring','模拟到点来电','primary'))
+}
+function incoming(later=false){
+ modal('程悦邀请你加入复会','<div class="row">'+face(3)+'<b>离线盘点复测</b><span class="sub">'+(later?'已延后 10 分钟':booked)+'</span></div><p>乔安、陈栩和叶青已就绪。</p>',btn('close','拒接')+(later?'':btn('later','延后 10 分钟'))+btn('answer','接听','primary'))
+}
+function act(k){
+ if(k.startsWith('ask')){ask(Number(k.slice(-1)));return}
+ switch(k){
+ case 'reset':booked=null;start([0,1,2,3],true);break
+ case 'close':dialog.close();break
+ case 'quick':picker(false);break
+ case 'invite':picker(true);break
+ case 'dial':case 'add':{
+  const ids=Array.from(dialog.querySelectorAll('input:checked'),x=>Number(x.value))
+  if(!ids.length){dialog.querySelector('input').focus();return}
+  dialog.close()
+  if(k==='dial')start(ids)
+  else{
+   if(members.length===1)log=[]
+   members.push(...ids)
+   log.push([null,ids.map(i=>people[i][0]).join('、')+'已加入，之前的内容未分享。'],[5,'我们先评估周五单店试点。'])
+   render()
+  }
+  break
+ }
+ case 'verify':busy=false;log.push([null,'测试结束，陈栩已回到会议。']);ask(1,true,true);break
+ case 'defer':hand=false;render();break
+ case 'decide':
+  decision=true;hand=false
+  log.push([5,'一家店、一台机。周五只验收，不发布。双机问题另跟。'])
+  if(members.includes(3))log.push([3,'记下了。周五只验收，不发布。双机问题单独跟进。'])
+  render();break
+ case 'end':phase='ended';hand=false;render();if(window.innerWidth<=760)$('.note').scrollIntoView({block:'nearest'});break
+ case 'review':
+  modal('程悦与乔安 · 私下核对','<p class="sub">仅核对这条决议。对话不会写进公开字幕。</p><p>程悦　周五的范围和发布条件，能帮我核一下吗？</p><p>乔安　原计划写的是试点上线。按会上最后的决定，改成单店单机验收，发布另定。</p><div class="quote"><del>周五试点上线</del><br><b>周五单店单机验收，不发布</b></div><p class="sub">确认后仅保存模拟纪要，不会启动工作。</p>',btn('close','暂不确认')+btn('confirm','确认纪要','primary'));break
+ case 'confirm':reviewed=true;dialog.close();render();break
+ case 'assign':
+  modal('交办草案','<p>请项目负责人组织单店单机离线盘点验收。周五提交结果，禁止发布。</p><p>PM 整理验收条件，开发准备测试版本，QA 独立复测。双机问题另列待办。</p><p class="sub">仅模拟确认，不写入项目。</p>',btn('close','返回')+btn('submit','模拟确认交办','primary'));break
+ case 'submit':submitted=true;dialog.close();render();break
+ case 'plan':plan();break
+ case 'book':{const t=dialog.querySelector('input');if(!t.reportValidity())return;booked=t.value;$('#booking').hidden=false;$('#booking').textContent='明天 '+booked+' · 查看预约';upcoming();break}
+ case 'upcoming':upcoming();break
+ case 'ring':incoming();break
+ case 'later':incoming(true);break
+ case 'answer':{
+  const decided=decision
+  dialog.close();start([3,0,1,2]);log=[[3,decided?'上次决定周五只验收，不发布。双机复测有了新结果，先听叶青说吗？':'双机复测有了新结果，先听叶青说吗？']]
+  followUp=hand=true;booked=null;render();break
+ }
+ }
+}
+$('footer .actions').insertAdjacentHTML('afterbegin','<button hidden id="booking" data-do="upcoming"></button>')
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-do]')
+ if(!b)return
+ act(b.dataset.do)
+ $('#booking').hidden=!booked
+})
+dialog.addEventListener('change',()=>{if(dialog.querySelector('input[type=checkbox]'))dialog.querySelector('.primary').disabled=!dialog.querySelector('input:checked')})
+dialog.addEventListener('close',()=>{render()})
+setInterval(tick,1000)
+start([0,1,2,3],true)
+</script>
+</html>

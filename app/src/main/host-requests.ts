@@ -81,7 +81,7 @@ const rendererMethods = new Set([
   'project.list', 'project.create', 'project.rename', 'project.update', 'project.delete', 'project.managed',
   'task.list', 'task.create', 'task.context', 'task.rename', 'task.delete', 'runtime.events',
   'chat.history', 'chat.events', 'chat.send', 'chat.edit', 'chat.retry', 'chat.cancel',
-  'team.start', 'team.snapshot', 'team.portfolio', 'team.bootstrap', 'team.brief', 'team.configure', 'team.template', 'team.diagnostics',
+  'team.call', 'team.start', 'team.snapshot', 'team.portfolio', 'team.bootstrap', 'team.brief', 'team.configure', 'team.template', 'team.diagnostics',
   'bot.create', 'bot.update', 'bot.archive', 'bot.restore', 'dialog.send', 'decision.resolve', 'proposal.resolve', 'attempt.cancel',
   'goal.create', 'goal.pause', 'goal.resume', 'goal.cancel', 'goal.retry', 'goal.update',
   'schedule.create', 'schedule.update', 'schedule.delete',

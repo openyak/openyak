@@ -146,7 +146,11 @@ impl Team {
     }
 
     pub(super) fn can_propose(&self, a: &Attempt) -> bool {
-        a.kind == "dialog" && a.engine == "codex" && !a.report() && !self.external(a)
+        a.kind == "dialog"
+            && a.call.is_none()
+            && a.engine == "codex"
+            && !a.report()
+            && !self.external(a)
     }
 
     pub(super) fn leads(&self, actor: &str) -> bool {

@@ -1,0 +1,35 @@
+.tm-report:has(.tm-local-check) .task-list-item {
+  list-style: none;
+  padding-block: 2px;
+}
+.tm-report:has(.tm-local-check) .contains-task-list {
+  padding-inline-start: 30px;
+}
+.tm-report .task-list-item:has(> .tm-local-check:checked):not(:has(ul, ol)),
+.tm-report .task-list-item > p:has(> .tm-local-check:checked) {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.tm-report .tm-local-check {
+  width: 16px;
+  height: 16px;
+  margin: 0 5px 0 -24px;
+  accent-color: var(--text);
+  cursor: pointer;
+  vertical-align: -3px;
+}
+.tm-report .tm-local-check:focus-visible { outline: 2px solid var(--tm-focus); outline-offset: 3px; }
+.tm-check-hint { display: none; }
+.tm-report:has(.tm-local-check) + .tm-check-hint {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+}
+.tm-check-hint span:last-child,
+.tm-report:has(.tm-local-check[data-unsaved]) + .tm-check-hint span:first-child { display: none; }
+.tm-report:has(.tm-local-check[data-unsaved]) + .tm-check-hint span:last-child {
+  display: inline;
+  color: var(--tm-red);
+}

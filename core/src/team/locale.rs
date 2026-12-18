@@ -1,7 +1,21 @@
-// The desktop supplies the language at launch. Leave existing project content
-// in its original language and localize only newly generated text.
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    LazyLock,
+};
+
+// The desktop owns the preference. Updating it must not change the process
+// environment of running workers or rewrite any saved project content.
+static ENGLISH: LazyLock<AtomicBool> =
+    LazyLock::new(|| AtomicBool::new(std::env::var("OPENYAK_LANGUAGE").as_deref() == Ok("en")));
+
+pub(super) fn set_language(language: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(matches!(language, "en" | "zh-CN"), "Unsupported language");
+    ENGLISH.store(language == "en", Ordering::Relaxed);
+    Ok(())
+}
+
 pub(super) fn english() -> bool {
-    std::env::var("OPENYAK_LANGUAGE").as_deref() == Ok("en")
+    ENGLISH.load(Ordering::Relaxed)
 }
 
 pub(super) fn tr<'a>(en: &'a str, zh: &'a str) -> &'a str {

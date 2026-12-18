@@ -1,6 +1,7 @@
-import { t } from '../locale'
+import { localizedTable, t } from '../locale'
 import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive'
 import { InfoIcon } from '@phosphor-icons/react/dist/csr/Info'
+import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users'
 import { useEffect, useState, type FormEvent } from 'react'
 import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure'
 import type { Bot, TeamEngine } from '../../../shared/team'
@@ -25,10 +26,10 @@ export function NewProject({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const hint = manual
-    ? t('Choose a template, copy a team, or add Bots after you create the project.', '创建后可选择团队模板、复用已有团队或自定义成员。')
+    ? t('Next, choose a template, copy a team or add members.', '下一步可选模板、复用团队或自定义成员。')
     : codexAvailable
-      ? t('Start with your project lead. Your secretary will keep you up to date.', '创建后直接和项目负责人对话，秘书会帮你跟进进度。')
-      : t('Enable Codex in OpenYak settings to add your project lead and secretary automatically.', '在 OpenYak 设置中启用 Codex，项目负责人和秘书就会自动加入。')
+      ? t('Your project lead and secretary will join automatically.', '项目负责人和秘书将自动加入。')
+      : t('Enable Codex in Settings to add your project lead and secretary automatically.', '在设置中启用 Codex，项目负责人和秘书就会自动加入。')
   const pick = async () => {
     try {
       const directory = await window.openyak.pickDirectory()
@@ -88,13 +89,13 @@ export function NewProject({
       <p className="tm-sub tm-project-hint">{hint}</p>
       <details className="tm-details tm-advanced tm-project-options">
         <summary>
-          {t('More options', '更多选项')}
-          {path && <small className="tm-name">{path}</small>}
+          <span>{t('More options', '更多选项')}</span>
+          <small className="tm-name">{path || t('Folder and team', '项目目录与组队方式')}</small>
         </summary>
         <div className="tm-project-path">
           <div className="tm-row">
             <span>{t('Project folder', '项目目录')}</span>
-            <button type="button" className="tm-action" disabled={busy} onClick={() => void pick()}>
+            <button type="button" className="tm-link" disabled={busy} onClick={() => void pick()}>
               <IconFolder />
               {path ? t('Change folder', '更换目录') : t('Choose an existing folder', '选择已有目录')}
             </button>
@@ -107,24 +108,25 @@ export function NewProject({
           )}
         </div>
         <label className="tm-check">
+          {t('Build my own team', '自行组建团队')}
           <input
             type="checkbox"
+            role="switch"
             disabled={busy}
             checked={manual}
             onChange={(event) => setManual(event.target.checked)}
           />
-          {t('Build my own team', '自行组建团队')}
         </label>
       </details>
     </Modal>
   )
 }
 
-const templates = [
+const templates = localizedTable(() => [
   { id: 'solo', name: t('Personal assistant', '单人助手'), description: t('One assistant to manage your goals', '由一位助手跟进目标'), icon: IconChat },
   { id: 'engineering', name: t('Product engineering', '产品研发'), description: t('CTO · PM · Developer · QA', 'CTO · PM · 开发 · QA'), icon: TreeStructureIcon },
   { id: 'editorial', name: t('Editorial team', '内容编辑部'), description: t('Editor · Planner · Writer · Fact-checker', '主编 · 策划 · 撰稿 · 核查'), icon: IconBookOpen },
-]
+])
 
 export function Templates({
   session,
@@ -159,14 +161,14 @@ export function Templates({
             {t('Custom Bot', '自定义 Bot')}
           </button>
         </div>
-        <p className="tm-sub">{t('Choose a template. You can change roles and reporting lines at any time.', '选择团队模板，之后可以随时调整岗位和汇报关系。')}</p>
+        <p className="tm-sub">{t('Choose a template. You can change roles and reporting lines later.', '先选一个模板，岗位和汇报关系随时可调。')}</p>
         <div className="tm-form tm-setup-engine">
           <EnginePicker value={engine} onChange={setEngine} engines={engines} />
         </div>
         <div className="tm-setup-list">
           {canBootstrap && (
             <button className="tm-template" disabled={busy} onClick={() => void instantiate()}>
-              <TreeStructureIcon size={20} />
+              <UsersIcon size={20} />
               <span>
                 <strong>{t('Default team', '默认团队')}</strong>
                 <small>{t('Project lead · Secretary', '项目负责人 · 秘书')}</small>
@@ -450,14 +452,14 @@ export function BotEditor({
           </span>
           <input type="checkbox" role="switch" name="write" defaultChecked={bot?.write} />
         </label>
-        <label>
+        <label className="tm-bot-memory">
           {t('Bot memory', 'Bot 记忆')}
           <textarea
             name="memory"
             maxLength={8000}
             defaultValue={bot?.memory}
-            rows={2}
-            placeholder={t('Add working preferences and habits. Leave out API keys and other secrets.', '记录常用的工作习惯和偏好，请勿填写密钥')}
+            rows={1}
+            placeholder={t('Working preferences. Leave out secrets and API keys.', '记录工作习惯或偏好，请勿填写密钥')}
           />
         </label>
         <details
@@ -468,7 +470,7 @@ export function BotEditor({
           }}
         >
           <summary>
-            {t('Advanced', '高级设置')} <small>{t('Model, run limits, and delegation across teams', '模型、调用上限和跨组委派')}</small>
+            {t('Advanced', '高级设置')} <small>{t('Model, limits and delegation', '模型、调用上限与委派')}</small>
           </summary>
           <div className="tm-grid">
             <label>

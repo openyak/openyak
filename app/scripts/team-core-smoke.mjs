@@ -1,4 +1,5 @@
 // A complete Core/worker/SQLite round trip. Only --live calls a provider.
+// --live --calls-only exercises two isolated read-only call turns.
 // --live --proposals-only spends two Codex dialog turns and never launches work.
 // --live --onboarding-only checks a fresh project with two read-only Codex turns.
 import { spawn } from 'node:child_process'
@@ -45,7 +46,7 @@ lines.on('line', line => {
      const external=data.question==='external draft'
      if(profile.write || profile.tools) process.exit(5)
      if(data.bot.role==='项目负责人'){
-       if(!profile.proposals || data.chat.length!==1 || data.bot.project_brief) process.exit(7)
+       if(!profile.proposals || data.chat.length!==0 || data.bot.project_brief) process.exit(7)
        const changes=[{op:'create',name:'夏禾',role:'编辑',brief:'校对路线',manager_id:data.bot.my_id}]
        send({method:'team.action',id:'stage',params:{action:'team',text:'拟定首期分工',project_brief:'为亲子家庭制作周末指南，首期介绍滨河步道。',changes}})
        return
@@ -204,9 +205,39 @@ async function wait(predicate, allowFailure = false) {
   }
   throw new Error('Timeout ' + last)
 }
+async function exerciseCalls() {
+  project_id = (await request('project.managed', {name:'Call test'})).id
+  const {bots} = await request('team.bootstrap')
+  const call_id = 'test-call'
+  await request('team.call',{op:'start',call_id,topic:'周五验收',members:bots.map(b=>b.id)})
+  for(const [index, text] of ['请只用一句话复述决定，周五只验收，不发布。','请安排明天上午九点开验收会，邀请林岚和程悦。'].entries()) {
+    const started = Date.now()
+    await request('team.call',{op:index?'plan':'say',call_id,client_id:'turn-'+index,bot_id:bots[index].id,text})
+    const state = await wait(s=>s.attempts.every(a=>!['queued','running'].includes(a.status)))
+    const attempt = state.attempts.at(-1)
+    assert.equal(attempt.status,'done',attempt.error)
+    assert.equal(attempt.write,false)
+    assert.equal(state.calls.length,1)
+    assert.equal(state.calls[0].lines.at(-1).bot_id,bots[index].id)
+    console.log('Call turn',index+1,Date.now()-started,'ms',state.calls[0].lines.at(-1).text)
+    if(index)assert.equal(state.calls[0].plan?.ids.length,2)
+    assert.equal(state.goals.length+state.proposals.length,0)
+  }
+  await request('team.call',{op:'end',call_id})
+}
 async function exerciseOnboarding() {
+  if (!live) {
+    await request('team.language', { language: 'en' })
+    await assert.rejects(request('team.language', { language: 'xx' }), /Unsupported language/)
+    project_id = (await request('project.managed', { name: 'Existing team' })).id
+    const existing = await request('team.bootstrap')
+    assert.deepEqual(existing.bots.map(bot => bot.name), ['Maya', 'Alex'])
+    await request('team.language', { language: 'zh-CN' })
+    assert.deepEqual(await request('team.bootstrap'), existing)
+  }
   project_id = (await request('project.managed', { name: '周末指南' })).id
   const [first, second] = await Promise.all([request('team.bootstrap'), request('team.bootstrap')])
+  if (!live) assert.deepEqual(first.bots.map(bot => bot.name), ['林岚', '程悦'])
   assert.deepEqual(first, second)
   assert.equal(first.messages.length, 1)
   assert.match(first.messages[0].text, /周末指南/)
@@ -483,7 +514,12 @@ async function exerciseWork() {
 }
 try {
   start()
-  const all = !onboardingOnly && !reportsOnly && !proposalsOnly
+  const callsOnly = process.argv.includes('--calls-only')
+  if(callsOnly) {
+    assert(live, 'Use --live --calls-only for the two Codex call turns')
+    await exerciseCalls()
+  }
+  const all = !callsOnly && !onboardingOnly && !reportsOnly && !proposalsOnly
   if (onboardingOnly || (all && !live)) await exerciseOnboarding()
   if (all && !live) await exerciseDelivery()
   if (reportsOnly || (all && !live)) await exerciseReports()

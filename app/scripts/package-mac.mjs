@@ -55,7 +55,10 @@ function runtimeDependencies() {
     visited.add(dir)
     const key = relative(root, dir)
     assert(key.startsWith('node_modules/') || key.startsWith('app/node_modules/'))
-    const target = join(app, key.replace(/^app\//, ''))
+    // Keep the workspace's private dependencies one level closer to
+    // out/main than hoisted ones. The ACP adapter can require an older
+    // Codex than Live, including its own platform-specific executable.
+    const target = join(app, key.replace(/^app\//, 'out/'))
     const metadata = lock[key]
     assert.equal(json(join(dir, 'package.json')).version, metadata.version, 'Run npm ci to restore ' + key)
     cpSync(dir, target, {
@@ -71,7 +74,7 @@ function runtimeDependencies() {
     }
   }
   for (const id of ['@agentclientprotocol/codex-acp', '@modelcontextprotocol/sdk', '@openai/codex',
-    '@openai/codex-darwin-arm64', '@playwright/mcp', 'playwright', 'mammoth', 'zod']) include(join(root, 'app'), id)
+    '@openai/codex-darwin-arm64', '@playwright/mcp', 'playwright', 'mammoth', 'saxes', 'yauzl', 'zod']) include(join(root, 'app'), id)
   console.log('Included', visited.size, 'runtime packages.')
 }
 
@@ -97,6 +100,7 @@ function assemble() {
   }
   const plist = join(contents, 'Info.plist')
   run('plutil', ['-remove', 'ElectronAsarIntegrity', plist])
+  run('plutil', ['-replace', 'NSMicrophoneUsageDescription', '-string', 'Use the microphone to talk to project members during a call.', plist])
   rmSync(join(resources, 'default_app.asar'))
   rmSync(join(resources, 'electron.icns'))
   const icons = join(stage, 'OpenYak.iconset')
@@ -120,6 +124,10 @@ function assemble() {
     name: 'openyak', productName: name, version, license, main: './out/main/index.js',
   }, null, 2) + '\n')
   runtimeDependencies()
+  const liveCli = createRequire(join(app, 'out/main/index.js')).resolve('@openai/codex/bin/codex.js')
+  const cliVersion = execFileSync(process.execPath, [liveCli, '--version'], { encoding: 'utf8' }).trim()
+  assert.equal(cliVersion, 'codex-cli ' + json(join(root, 'app/package.json')).dependencies['@openai/codex'])
+  console.log('Bundled Live client:', cliVersion)
   const scan = spawnSync('grep', ['-arlF', homedir() + '/', resources], {
     encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
   })
@@ -164,7 +172,11 @@ async function archive() {
 try {
   compile()
   assemble()
-  await archive()
+  if (process.argv.includes('--preview')) {
+    const preview = join(mkdtempSync(join(release, 'team-live-')), 'OpenYak.app')
+    renameSync(bundle, preview)
+    console.log('Signed preview:', preview)
+  } else await archive()
 } finally {
   rmSync(stage, { recursive: true, force: true })
 }

@@ -1,5 +1,6 @@
 import { t } from '../locale'
 import { useState, type FormEvent } from 'react'
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple'
 import type { Project } from '../../../shared/protocol'
 import { IconFolder } from '../icons'
 import { Modal } from './common'
@@ -169,7 +170,7 @@ function ProjectEditor({
               <strong>{t('Project folder', '项目目录')}</strong>
               <button
                 type="button"
-                className="tm-action"
+                className="tm-link"
                 disabled={pending || restricted}
                 onClick={() => void pick()}
               >
@@ -236,12 +237,15 @@ export function ProjectSettings(props: ProjectSettingsProps) {
   return (
     <header className="tm-options-head">
       <div className="tm-row tm-project-heading">
-        <h2>{props.project.name}</h2>
-        <button className="tm-action" onClick={() => setEditing(true)}>
+        <div className="tm-project-identity">
+          <h2>{props.project.name}</h2>
+          <p className="tm-sub tm-text" title={props.project.path}><IconFolder size={15} /> <span className="tm-name">{props.project.path}</span></p>
+        </div>
+        <button className="tm-link" onClick={() => setEditing(true)}>
+          <PencilSimpleIcon size={16} />
           {t('Edit project', '编辑项目')}
         </button>
       </div>
-      <p className="tm-sub tm-text">{props.project.path}</p>
       {editing && <ProjectEditor {...props} close={() => setEditing(false)} />}
     </header>
   )

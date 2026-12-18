@@ -4,11 +4,14 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io};
 
+// digest_tree hashes the empty byte stream for a delivery with no files.
+const EMPTY_TREE: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
 impl Team {
     pub(super) fn delivery_base(&self, id: &str) -> Result<&Goal> {
         let g = self.goal(id)?;
         ensure!(
-            self.version_available(g),
+            self.version_available(g) || self.text_delivery(g),
             tr(
                 "Choose a delivery from the current project folder.",
                 "请从当前项目目录下已交付的版本中选择"
@@ -17,14 +20,28 @@ impl Team {
         Ok(g)
     }
 
-    fn version_available(&self, g: &Goal) -> bool {
-        // Imported projects list only named files. Legacy versions have no
-        // manifest. A read-only check can be followed back to its source.
+    fn local_delivery(&self, g: &Goal) -> bool {
         g.status == "delivered"
             && !g.workspace.is_empty()
             && g.source_revision == self.source_revision
             && !g.client_id.starts_with("external:")
             && !g.client_id.starts_with("schedule:")
+    }
+
+    pub(super) fn text_delivery(&self, g: &Goal) -> bool {
+        self.managed
+            && self.local_delivery(g)
+            && !g.read_only
+            && g.delivery_hash == EMPTY_TREE
+            && g.artifacts.is_empty()
+            && g.artifact_hashes.is_empty()
+            && !g.result.trim().is_empty()
+    }
+
+    fn version_available(&self, g: &Goal) -> bool {
+        // Imported projects list only named files. Legacy versions have no
+        // manifest. A read-only check can be followed back to its source.
+        self.local_delivery(g)
             && (g.read_only
                 || !self.managed
                 || !g.artifacts.is_empty()
@@ -37,6 +54,7 @@ impl Team {
         }
         self.goals
             .iter()
+            // A text response is context only when explicitly selected.
             .filter(|g| !g.read_only && self.version_available(g))
             .max_by_key(|g| &g.updated_at)
     }

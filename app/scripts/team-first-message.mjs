@@ -55,6 +55,23 @@ try {
   await launch()
   await box().waitFor()
   await shot('initial')
+  console.log('Checking the empty workspace and settings shortcut')
+  assert.equal(await page.locator('aside, .tm-project-select, .tm-language').count(), 0)
+  assert.equal(await text('OpenYak').count(), 0)
+  for (const name of ['新建项目', '打开侧栏', '收起侧栏', 'English', '简体中文']) {
+    assert.equal(await b(name).count(), 0, `Unexpected control on first launch: ${name}`)
+  }
+  assert.equal(await b('创建项目').count(), 1)
+  assert.equal(await b('OpenYak 设置').count(), 1)
+  const request = '这周末带孩子出门，只能坐公交，预算80元。'
+  await box().fill(request)
+  await box().press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,')
+  const settings = page.getByRole('dialog', { name: 'OpenYak 设置' })
+  await settings.getByRole('group', { name: '语言' }).waitFor()
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'hidden' })
+  await page.waitForFunction(el => el.ownerDocument.activeElement === el, await box().elementHandle())
+  assert.equal(await box().inputValue(), request)
   console.log('Checking engine controls and text import')
   await b('OpenYak 设置').click()
   await page.getByRole('switch', {name:'停用 Codex'}).click()
@@ -62,7 +79,6 @@ try {
   await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click()
   await b('启用 Codex').click()
   await b('启用 Codex').waitFor({state:'hidden'})
-  const request = '这周末带孩子出门，只能坐公交，预算80元。'
   await box().fill('')
   const picker = page.locator('.tm-insert input')
   await picker.setInputFiles({name:'预算.csv',mimeType:'text/csv',buffer:Buffer.from('交通,预算\n公交,80元')})
@@ -119,12 +135,23 @@ try {
   assert.equal(await box().inputValue(),'连接测试')
   await b('发送消息').click()
   await text('返程也可以乘公交。').waitFor()
+  const previous = page.locator('.tm-previous-attempt')
+  await previous.locator('summary').waitFor()
+  assert.equal(await previous.locator('.tm-text').isVisible(), false)
+  await previous.locator('summary').click()
+  await previous.getByText('请重新登录，再重发消息。').waitFor()
+  await previous.locator('summary').click()
   await b('交办目标').click()
   await box().fill('好，按刚才说的做。')
   await b('提交目标').click()
   await page.getByRole('checkbox',{name:/同步更新项目档案/}).uncheck()
   await b('确认调整').click()
-  await b('确认交办').waitFor()
+  await b('开始做').waitFor()
+  // The owner shouldn't have to discover that a pending card is below the fold.
+  await page.waitForFunction(() => {
+    const log = window.document.querySelector('.tm-transcript')
+    return log.scrollHeight - log.clientHeight - log.scrollTop <= 2
+  })
   await shot('staffed')
   const staffed = await state()
   assert.equal(staffed.project_brief,'')
@@ -135,8 +162,12 @@ try {
   await app.close()
   await launch()
   console.log('Checking scope changes, independent review and handoff')
-  await b('确认交办').click()
+  await b('开始做').click()
   await b('保留').waitFor()
+  await page.waitForFunction(name =>
+    window.document.querySelector('.tm-project-name .tm-name')?.textContent === name,
+    staffed.proposals.at(-1).title,
+  )
   await send('改成100字，其他要求不变。')
   await b('确认变更').waitFor()
   assert.equal((await state()).goals[0].version,1)
@@ -150,6 +181,7 @@ try {
   assert.ok(result.attempts.some(a=>a.kind==='review'&&a.status==='done'))
   await page.locator('.tm-person').filter({hasText:'程悦'}).click()
   await text('项目简报').first().waitFor()
+  await page.getByRole('region',{name:'交付成果'}).waitFor()
   await send('六秒后提醒我查看清单，只提醒一次。')
   await b('确认安排').click()
   await text('提醒：查看清单').waitFor()

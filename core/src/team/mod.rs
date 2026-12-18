@@ -14,6 +14,8 @@ macro_rules! localized {
 
 mod action;
 mod delivery;
+mod invitations;
+mod live;
 mod locale;
 mod model;
 mod org;
@@ -22,6 +24,8 @@ mod proposal;
 mod runtime;
 mod schedule;
 mod secretary;
+mod steering;
+pub(crate) use steering::{finish_steer, next_steer};
 #[cfg(test)]
 mod tests;
 mod work;
@@ -140,6 +144,7 @@ fn load(c: &Connection, id: &str) -> Result<Team> {
 }
 
 fn persist(c: &Connection, t: &mut Team) -> Result<()> {
+    t.reconcile_steers();
     t.seq += 1;
     let due = t
         .schedules
@@ -155,6 +160,12 @@ fn persist(c: &Connection, t: &mut Team) -> Result<()> {
                 .ok()
                 .map(|d| d.timestamp_millis())
         })
+        .chain(
+            t.calls
+                .iter()
+                .filter(|_| t.settings.enabled)
+                .filter_map(live::Call::due),
+        )
         .min();
     let active = t.settings.enabled
         && t.attempts.iter().any(|a| {
@@ -173,11 +184,56 @@ fn persist(c: &Connection, t: &mut Team) -> Result<()> {
 fn snapshot(ctx: &Ctx, t: &Team) -> Result<Value> {
     let mut v = serde_json::to_value(t)?;
     v["engines"] = json!(ctx.agents.team_engines());
+    v.as_object_mut().unwrap().remove("meeting_question");
+    v.as_object_mut().unwrap().remove("placeholder_name");
+    // Retain idempotency for retries, but a withdrawn queue item was never
+    // sent. It must not reappear in the chat after refresh or restart.
+    let withdrawn: std::collections::HashSet<_> = t
+        .attempts
+        .iter()
+        .filter(|a| {
+            a.kind == "dialog"
+                && a.call.is_none()
+                && a.status == "cancelled"
+                && a.started_at.is_none()
+        })
+        .map(|a| a.client_id.as_str())
+        .collect();
+    if !withdrawn.is_empty() {
+        v["messages"].as_array_mut().unwrap().retain(|m| {
+            m["role"] != "user"
+                || !m["client_id"]
+                    .as_str()
+                    .is_some_and(|id| withdrawn.contains(id))
+        });
+    }
     // The desktop only needs the attempt timeline, not the internal instructions.
     for a in v["attempts"].as_array_mut().unwrap() {
         a.as_object_mut().unwrap().remove("instruction");
     }
     Ok(v)
+}
+
+// Only reuse a title the owner saw and approved. A direct assignment or
+// scheduled goal may have a private message as its fallback title.
+fn adopt_project_title(c: &Connection, team: &mut Team) -> Result<bool> {
+    let Some(placeholder) = &team.placeholder_name else {
+        return Ok(false);
+    };
+    let Some(title) = team.proposals.iter().find_map(|plan| match &plan.draft {
+        proposal::Draft::Goal { title, .. } if plan.status == "applied" => Some(title.trim()),
+        _ => None,
+    }) else {
+        return Ok(false);
+    };
+    // A manual rename always wins, including while approval is in flight.
+    let renamed = team.managed
+        && c.execute(
+            "UPDATE projects SET name=?1 WHERE id=?2 AND name=?3",
+            params![title, team.project_id, placeholder],
+        )? == 1;
+    team.placeholder_name = None;
+    Ok(renamed)
 }
 
 // Never hold the store lock while calling the agent pool or doing filesystem work.
@@ -197,6 +253,7 @@ fn change<R>(
         .filter_map(|a| a.task_id.clone())
         .collect();
     let (result, changed) = f(&tx, &mut team)?;
+    let project_renamed = changed && adopt_project_title(&tx, &mut team)?;
     if changed {
         persist(&tx, &mut team)?;
     }
@@ -204,17 +261,34 @@ fn change<R>(
     drop(store);
     if changed {
         for task in running {
-            if team.active_task(&task).is_err() {
-                ctx.agents.drop_task(&task);
+            match team.active_task(&task) {
+                Err(_) => ctx.agents.drop_task(&task),
+                // One worker wake per committed update. Acknowledging the first
+                // also drains corrections queued before the worker opened.
+                Ok(active)
+                    if team.attempts.iter().any(|a| {
+                        a.status == "queued" && a.steer_attempt_id.as_ref() == Some(&active.id)
+                    }) =>
+                {
+                    ctx.agents.check_steering(&task)
+                }
+                Ok(_) => {}
             }
+        }
+        if team
+            .attempts
+            .iter()
+            .any(|a| a.status == "queued" && a.steer_attempt_id.is_none())
+        {
+            ctx.agents.team_wake.notify_one();
         }
         let note = team.events[before..].iter().rev().find(|e| {
             matches!(
                 e.kind.as_str(),
-                "decision" | "delivered" | "failed" | "digest"
+                "decision" | "delivered" | "failed" | "digest" | "call"
             )
         });
-        ctx.out.notify("team.changed",json!({"project_id":id,"seq":team.seq,"kind":note.map(|e|e.kind.as_str()),"text":note.map(|e|clip(&e.text,200))}));
+        ctx.out.notify("team.changed",json!({"project_id":id,"seq":team.seq,"project_renamed":project_renamed,"kind":note.map(|e|e.kind.as_str()),"text":note.map(|e|clip(&e.text,200))}));
     }
     Ok((team, result))
 }
@@ -232,8 +306,8 @@ pub fn check_inactive(c: &Connection, id: &str) -> Result<()> {
     ensure!(
         !t.attempts.iter().any(Attempt::live)
             && !t.goals.iter().any(|g| !g.closed())
-            && !t.schedules.iter().any(|s| s.enabled),
-        tr("Cancel unfinished goals and disable schedules before changing folders or removing this project.", "请先取消未完成的目标并关闭计划，再更改目录或删除项目")
+            && !t.schedules.iter().any(|s| s.enabled) && !t.calls.iter().any(|c|c.status=="live" || c.due().is_some()),
+        tr("End calls, cancel unfinished goals and disable schedules before changing folders or removing this project.", "请先结束通话、取消未完成的目标并关闭计划和预约，再更改目录或删除项目")
     );
     // A draft about the old source must not authorize work in a new directory.
     t.invalidate_proposals(None);
@@ -264,6 +338,10 @@ pub fn handles(method: &str) -> bool {
         .any(|p| method.starts_with(p))
 }
 pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
+    if method == "team.language" {
+        locale::set_language(required(&p, "language", 5)?)?;
+        return Ok(Value::Null);
+    }
     if method == "team.start" {
         let key = required(&p, "client_id", 32)?;
         ensure!(
@@ -276,6 +354,7 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         let mut team = Team {
             project_id: id.clone(),
             managed: true,
+            placeholder_name: (p["auto_name"] == true).then(|| name.to_owned()),
             ..Default::default()
         };
         team.bootstrap(name, &ctx.agents.team_engines())?;
@@ -314,6 +393,7 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
             let _ = std::fs::remove_dir(&dir);
         }
         if result? {
+            ctx.agents.team_wake.notify_one();
             ctx.out
                 .notify("team.changed", json!({"project_id":id,"seq":team.seq}));
         }
@@ -335,7 +415,7 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         for project in ctx.store.list_projects()? {
             let t = load(&ctx.store.conn.lock().unwrap(), &project.id)?;
             let pending = t.pending_count();
-            list.push(json!({"project_id":t.project_id,"name":project.name,"bots":t.bots,"goals":t.goals,"pending":pending}));
+            list.push(json!({"project_id":t.project_id,"name":project.name,"bots":t.bots,"goals":t.goals,"pending":pending,"ringing":t.calls.iter().any(|c|c.status=="ringing")}));
         }
         return Ok(json!(list));
     }
@@ -375,6 +455,7 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
                         .context(tr("Missing project brief.", "缺少项目档案"))?,
                 )?;
             }
+            "team.call" => t.call(&p, &engines)?,
             "team.configure" => t.configure(&p)?,
             "team.template" => {
                 let origin = option_id(&p, "source_project_id")?
@@ -388,7 +469,7 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
             "goal.create" | "dialog.send" => {
                 let client = required(&p, "client_id", 128)?;
                 ensure!(
-                    !["schedule:", "secretary:", "welcome:"]
+                    !["schedule:", "secretary:", "welcome:", "live:"]
                         .iter()
                         .any(|prefix| client.starts_with(prefix)),
                     tr(
@@ -410,7 +491,12 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
                         "所选 CLI 未启用，请更换运行方式"
                     )
                 );
-                t.send(&p, method == "goal.create")?;
+                // Only explicit, local owner messages can authorize an invitation.
+                // Worker output, approved handoff text and scheduled/external jobs
+                // never go through this route.
+                if method != "dialog.send" || !t.invite_from_chat(&p, &engines)? {
+                    t.send(&p, method == "goal.create")?;
+                }
             }
             "goal.update" | "goal.retry" | "goal.pause" | "goal.resume" | "goal.cancel" => {
                 t.control(method, &p)?
@@ -422,10 +508,17 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
                     .find(|a| Some(a.id.as_str()) == p["attempt_id"].as_str() && a.live())
                     .context(tr("This run has ended.", "执行已结束"))?;
                 ensure!(
-                    a.kind == "dialog",
+                    a.kind == "dialog" && a.steer_attempt_id.is_none(),
                     tr(
                         "Manage active work from its goal.",
                         "请通过目标控制工作执行"
+                    )
+                );
+                ensure!(
+                    p["queued_only"] != true || a.status == "queued",
+                    tr(
+                        "This message has already started.",
+                        "这条消息已经开始处理。"
                     )
                 );
                 a.stop("cancelled", tr("Conversation cancelled.", "已取消咨询"));

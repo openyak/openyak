@@ -42,6 +42,7 @@ export function ButtonTooltip() {
   const tooltipId = useId()
   const tooltipRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLButtonElement | null>(null)
+  const stopWatching = useRef<(() => void) | null>(null)
   const timerRef = useRef<number | null>(null)
   const nativeTitleRef = useRef<string | null>(null)
   const pointerDownAt = useRef(0)
@@ -56,7 +57,7 @@ export function ButtonTooltip() {
 
   const restoreNativeTitle = useCallback(() => {
     const target = targetRef.current
-    if (target && nativeTitleRef.current !== null && target.isConnected) {
+    if (target && nativeTitleRef.current !== null && !target.hasAttribute('title')) {
       target.setAttribute('title', nativeTitleRef.current)
     }
     nativeTitleRef.current = null
@@ -64,6 +65,8 @@ export function ButtonTooltip() {
 
   const dismiss = useCallback(() => {
     clearTimer()
+    stopWatching.current?.()
+    stopWatching.current = null
     restoreNativeTitle()
     targetRef.current = null
     setActive(null)
@@ -87,11 +90,26 @@ export function ButtonTooltip() {
         targetRef.current = button
         nativeTitleRef.current = button.getAttribute('title')
         if (nativeTitleRef.current !== null) button.removeAttribute('title')
+
+        // A queue row can disappear without pointerout or focusout. Watch
+        // only the current owner, including while its tooltip is pending.
+        const size = new ResizeObserver(() => {
+          if (!button.isConnected || !button.getClientRects().length) dismiss()
+        })
+        size.observe(button)
+        const label = new MutationObserver(dismiss)
+        label.observe(button, {
+          attributeFilter: ['aria-label', 'data-tooltip', 'data-tooltip-ignore', 'title'],
+        })
+        stopWatching.current = () => {
+          size.disconnect()
+          label.disconnect()
+        }
       }
 
       clearTimer()
       timerRef.current = window.setTimeout(() => {
-        if (!button.isConnected) return dismiss()
+        if (!button.isConnected || !button.getClientRects().length) return dismiss()
         setPosition(null)
         setActive({ button, text })
       }, delay)

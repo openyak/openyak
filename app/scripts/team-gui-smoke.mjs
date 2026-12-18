@@ -105,9 +105,55 @@ async function darkSnapshot(name) {
     await setTheme('light')
   }
 }
+async function checkComposerPalette(input, hasMessages) {
+  const dark = await page.evaluate(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+  for (const theme of dark ? ['light', 'dark'] : ['dark', 'light']) {
+    await setTheme(theme)
+    const colors = await input.evaluate((field, checkMessage) => {
+      const form = field.form
+      // Resolve color-mix() and other CSS color spaces to the same sRGB channels.
+      const ctx = field.ownerDocument.createElement('canvas').getContext('2d')
+      function sample(element, property) {
+        for (const effect of element.getAnimations()) {
+          if (effect instanceof window.CSSTransition) effect.finish()
+        }
+        const style = window.getComputedStyle(element)
+        ctx.clearRect(0, 0, 1, 1)
+        // A translucent focus border can change contrast by alpha alone.
+        if (property === 'borderTopColor') {
+          ctx.fillStyle = style.backgroundColor
+          ctx.fillRect(0, 0, 1, 1)
+        }
+        ctx.fillStyle = style[property]
+        ctx.fillRect(0, 0, 1, 1)
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+      }
+      field.blur()
+      const rest = sample(form, 'borderTopColor')
+      field.focus({ preventScroll: true })
+      if (!form.matches(':focus-within')) throw new Error('Composer did not receive focus')
+      const focus = sample(form, 'borderTopColor')
+      if (!parseFloat(window.getComputedStyle(form).borderTopWidth)) throw new Error('Missing composer border')
+      if (!checkMessage) return { rest, focus }
+      const bubble = form.closest('.tm-chat').querySelector('.tm-message.user')
+      const send = form.querySelector('.tm-send:enabled')
+      if (!bubble || !send) throw new Error('Expected a user message and an enabled send button')
+      return { rest, focus, bubble: sample(bubble, 'backgroundColor'), send: sample(send, 'backgroundColor') }
+    }, hasMessages)
+    for (const [name, [r, g, b, a]] of Object.entries(colors)) {
+      assert.ok(a && Math.max(r, g, b) - Math.min(r, g, b) <= 6, `${theme} ${name} should be neutral: ${colors[name]}`)
+    }
+    assert.ok(Math.abs(colors.focus[0] - colors.rest[0]) >= 12, `${theme} composer needs a visible focus change`)
+  }
+}
 const button = (name) => page.getByRole('button', { name, exact: true })
 const label = (name) => page.getByLabel(name)
 const dialog = (name) => page.getByRole('dialog', { name, exact: true })
+async function openProjectSettings() {
+  await button('OpenYak 设置').click()
+  await dialog('OpenYak 设置').getByRole('button', { name: '项目设置' }).click()
+  await page.getByRole('heading', { name: '项目设置', exact: true }).first().waitFor()
+}
 const member = (name) => page.locator('.tm-side').getByText(name, { exact: true })
 
 // Seed an ordinary pre-team transcript directly in this temporary profile.
@@ -289,7 +335,7 @@ async function checkVersionHistory(original) {
     assert.equal(await label('从哪里开始').inputValue(), original.id)
     await label('发给林岚').fill(text)
     await button('提交目标').click()
-    await page.getByRole('button', { name: `交付 · ${text}`, exact: true }).waitFor()
+    await page.getByRole('button', { name: `已完成 · ${text}`, exact: true }).waitFor()
     const { goals } = await team()
     assert.equal(goals.length, count)
     const goal = goals.at(-1)
@@ -298,7 +344,7 @@ async function checkVersionHistory(original) {
     assert.equal(await readFile(join(goal.workspace, 'guide.md'), 'utf8'), '# 指南\n' + text)
     return goal
   }
-  const second = await iterate('继续迭代', '增加导出说明', 2)
+  const second = await iterate('继续修改', '增加导出说明', 2)
   await iterate('从此版继续', '增加安装说明', 3)
   assert.equal(await readFile(join(original.workspace, 'guide.md'), 'utf8'), '# 指南')
   assert.equal(await readFile(join(second.workspace, 'guide.md'), 'utf8'), '# 指南\n增加导出说明')
@@ -325,6 +371,66 @@ async function checkVersionHistory(original) {
   await button('咨询').click()
 }
 
+async function checkSearchKeyboard() {
+  const search = page.getByRole('combobox', { name: '搜索项目' })
+  const results = page.getByRole('listbox', { name: '搜索结果' })
+  const options = results.getByRole('option')
+  const toggle = button('搜索成员和目标')
+  const focused = (field) => field.evaluate(el => el === el.ownerDocument.activeElement)
+  const selected = async (index) => {
+    const option = options.nth(index)
+    await option.waitFor()
+    assert.ok(await focused(search), 'Arrow navigation should keep focus in the search field')
+    assert.equal(await results.getByRole('option', { selected: true }).count(), 1)
+    assert.equal(await option.getAttribute('aria-selected'), 'true')
+    assert.equal(await search.getAttribute('aria-activedescendant'), await option.getAttribute('id'))
+  }
+
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+  await search.waitFor()
+  assert.ok(await focused(search))
+  // Both 乔安 and 夏安 match. Exercise wrapping in both directions, then
+  // open the second member instead of accepting the default result.
+  await search.fill('安')
+  await selected(0)
+  assert.equal(await options.count(), 2)
+  const second = (await options.nth(1).innerText()).match(/乔安|夏安/)?.[0]
+  assert.ok(second)
+  await search.press('ArrowUp')
+  await selected(1)
+  await search.press('ArrowDown')
+  await selected(0)
+  await search.press('ArrowDown')
+  await selected(1)
+  await search.press('Enter')
+  await search.waitFor({ state: 'hidden' })
+  await label('发给' + second).waitFor()
+
+  await toggle.click()
+  await search.fill('开发')
+  await member('陈栩').waitFor()
+  await search.press('Escape')
+  await search.waitFor({ state: 'hidden' })
+  assert.ok(await focused(toggle), 'Escape must return focus to the search toggle')
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  assert.ok(await label('发给' + second).isVisible(), 'Escape should not follow the selected result')
+
+  await page.keyboard.press('Enter')
+  await search.fill('没有这个项目目标')
+  await search.press('Enter')
+  assert.ok(await focused(search))
+  assert.equal(await search.getAttribute('aria-activedescendant'), null)
+  await search.fill('新手指南')
+  await selected(0)
+  await search.press('ArrowDown')
+  await selected(0)
+  await search.press('Enter')
+  await search.waitFor({ state: 'hidden' })
+  await page.getByRole('heading', { name: '桌面版新手指南', exact: true }).waitFor()
+  await member('林岚').click()
+  await label('发给林岚').waitFor()
+}
+
 async function checkChatLayout() {
   const { width, height, scrollWidth } = await page.evaluate(() => ({
     width: window.innerWidth,
@@ -342,7 +448,7 @@ async function checkChatLayout() {
   }
 }
 const createFromTemplate = async (name, engine = 'custom') => {
-  await button('新建项目').click()
+  await button((await page.locator('.tm-side').count()) ? '新建项目' : '创建项目').click()
   await label('项目名称').fill(name)
   await dialog('新建项目').getByText('更多选项', { exact: true }).click()
   await label('自行组建团队').check()
@@ -353,7 +459,7 @@ const createFromTemplate = async (name, engine = 'custom') => {
 }
 const team = () =>
   page.evaluate(async () => {
-    const project_id = window.document.querySelector('.tm-project-select select').value
+    const project_id = window.localStorage.getItem('openyak.team.route')
     return window.openyak.request('team.snapshot', { project_id })
   })
 
@@ -481,6 +587,12 @@ async function checkOnboarding() {
   assert.equal(initial.schedules.length, 0)
   const greeting = page.getByRole('log', { name: '与林岚的对话' })
   for (const word of ['周末漫游', '程悦', '你希望']) assert.ok((await greeting.innerText()).includes(word))
+  assert.equal(await button('打开日历').count(), 0)
+  assert.equal(await button('日历').count(), 1)
+  assert.equal(await button('项目设置').count(), 0)
+  assert.equal(await button('全部项目').count(), 0)
+  assert.equal(await page.getByRole('combobox', { name: '项目', exact: true }).count(), 0)
+  assert.equal(await page.locator('.tm-side-caption button, button.tm-side-caption').count(), 1)
   await snapshot('openyak-onboarding')
   await darkSnapshot('openyak-onboarding')
   await page.reload()
@@ -521,6 +633,7 @@ async function checkOnboarding() {
   assert.equal((await team()).project_brief, edited)
   await member('林岚').click()
   await leadInput.fill('请把每期控制在两百字以内这一条也记入档案。')
+  await checkComposerPalette(leadInput, true)
   await button('发送消息').click()
   await button('确认档案').waitFor()
   assert.equal((await team()).project_brief, edited)
@@ -543,8 +656,10 @@ async function checkOnboarding() {
   assert.equal(briefs[0].bot_id, secretary.id)
   assert.equal(briefs[0].goal_id, delivered.goals[0].id)
   assert.match(briefs[0].text, /下一步可以开始写正文/)
+  assert.match(briefs[0].client_id, /^secretary:delivery:/)
   await member('程悦').click()
   await page.getByText('项目简报', { exact: true }).waitFor()
+  await page.getByRole('region', { name: '交付成果' }).waitFor()
   await unread.waitFor({ state: 'hidden' })
   await label('发给程悦').fill('首期进展如何？')
   await button('发送消息').click()
@@ -562,7 +677,7 @@ async function checkOnboarding() {
   assert.equal(await unread.count(), 0)
 
   // Leave the isolated profile empty for the optional template and copy scenarios.
-  await button('项目设置').click()
+  await openProjectSettings()
   await button('编辑项目').click()
   await button('移除项目').click()
   await button('确认移除').click()
@@ -660,6 +775,9 @@ async function checkRoster() {
   await button('全部展开').click()
   await shown(...names)
   await resize([780, 560])
+  // ResizeObserver switches layouts after the new viewport is applied.
+  // The member nodes stay visible in both layouts.
+  await page.locator('.tm-org-outline').waitFor()
   await shown(...names)
   const [, , first, second] = await boxes()
   assert.ok(
@@ -737,13 +855,13 @@ async function checkChatProposals() {
   await hidden('陆遥')
   await member('林岚').click()
 
-  await send('帮我优化一下项目启动速度。', '确认交办')
+  await send('帮我优化一下项目启动速度。', '开始做')
   assert.equal((await team()).goals.length, 0)
   await snapshot('openyak-proposal-goal')
   await darkSnapshot('openyak-proposal-goal')
   await resize([780, 560])
   await snapshot('openyak-proposal-goal-compact')
-  await button('确认交办').click()
+  await button('开始做').click()
   await page.getByText('建议并行读取配置，并延后加载非首屏内容。', { exact: true }).first().waitFor()
   const completed = await team()
   assert.deepEqual(completed.bots, hired.bots)
@@ -751,7 +869,7 @@ async function checkChatProposals() {
   assert.equal(completed.goals[0].owner_id, bot('林岚').id)
   assert.equal(completed.goals[0].title, '优化启动体验')
   assert.equal(completed.goals[0].status, 'delivered')
-  await button('确认交办').waitFor({ state: 'hidden' })
+  await button('开始做').waitFor({ state: 'hidden' })
   await resize([1200, 800])
   await send('新建体验组，配一位负责人和一位设计师，让陆遥也加入。', '确认调整')
   await page.getByRole('button', { name: /待我决定\s*1/ }).click()
@@ -863,8 +981,19 @@ try {
   await launch()
   await page.getByRole('heading', { name: '你想做点什么？' }).waitFor()
   if (process.env.OPENYAK_TEAM_SCREENSHOTS) await setTheme('light')
+  await checkComposerPalette(label('给林岚的第一条消息'), false)
   assert.deepEqual(legacyRecords(), [])
   await snapshot('initial')
+  await darkSnapshot('initial')
+  const firstDraft = label('给林岚的第一条消息')
+  const composerShadow = () => firstDraft.evaluate((el) => window.getComputedStyle(el.form).boxShadow)
+  const restingShadow = await composerShadow()
+  await firstDraft.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await firstDraft.evaluate((el) => el.matches(':focus-visible')))
+  assert.notEqual(await composerShadow(), restingShadow, 'Tab focus should be stronger than autofocus')
+  await firstDraft.click()
+  assert.equal(await composerShadow(), restingShadow, 'Pointer focus should use the quiet outline')
   legacyRecords(true)
   await page.evaluate(() => window.localStorage.setItem('openyak.team.route', 'chat'))
   await page.reload()
@@ -910,13 +1039,13 @@ try {
     .locator('.tm-side')
     .getByRole('button', { name: /待我决定\s*1/ })
     .waitFor()
-  await button('项目设置').click()
+  await openProjectSettings()
   await button('编辑项目').click()
   assert.ok(await button('更换目录').isDisabled())
   assert.ok(await button('移除项目').isDisabled())
   await button('取消').click()
   await button('项目概览').click()
-  await button('查看详情').click()
+  await button('桌面版新手指南').click()
   await button('暂停目标').click()
   await button('恢复目标').click()
   await button('确认恢复').click()
@@ -931,7 +1060,7 @@ try {
   await button('项目概览').click()
   await page.getByText('已交付', { exact: true }).first().waitFor()
   await snapshot('overview')
-  await button('查看详情').click()
+  await button('桌面版新手指南').click()
   await page.getByText('成果与验收依据').first().click()
   await page.getByText('guide.md', { exact: false }).first().waitFor()
   await snapshot('result')
@@ -956,13 +1085,15 @@ try {
   } finally {
     await rm(exported, { recursive: true, force: true })
   }
-  await button('继续迭代').click()
+  await button('继续修改').click()
   assert.equal(await label('关联目标').inputValue(), delivered.id)
   const [preview] = await Promise.all([
     desktop.waitForEvent('window', { timeout: 12_000 }),
     page.getByRole('link', { name: '桌面版指南' }).click(),
   ])
   await preview.getByText('# 指南', { exact: true }).waitFor({ timeout: 12_000 })
+  await preview.waitForFunction(() => window.getComputedStyle(window.document.body).maxWidth !== 'none')
+  assert.equal(await preview.evaluate(() => window.document.contentType), 'text/plain')
   assert.equal(await preview.evaluate(() => typeof window.openyak), 'undefined')
   await preview.close()
   await member('乔安').click()
@@ -980,7 +1111,7 @@ try {
   await button('创建 Bot').click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await checkNewHire(await team())
-  await button('项目设置').click()
+  await openProjectSettings()
   await label('项目共享记忆').fill('首版面向桌面端用户。')
   await button('保存团队设置').click()
   await button('开启本机入口').click()
@@ -1002,7 +1133,7 @@ try {
   assert.equal(second.goals.length, 0)
   assert.equal(second.messages.length, 0)
   await checkNewHire(second, true)
-  await button('项目设置').click()
+  await openProjectSettings()
   await button('编辑项目').click()
   await label('项目名称').fill('星河分部')
   await button('保存项目').click()
@@ -1031,16 +1162,16 @@ try {
   await snapshot('portfolio')
   await button('星河工作室').click()
   await label('发给林岚').waitFor()
-  const review = page.getByText('第 1 次提交 · 叶青复核通过', { exact: true })
+  const review = page.getByText('第 1 版 · 叶青复核通过', { exact: true })
   await button('展开进度').waitFor()
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-  await label('搜索项目').fill('新手指南')
-  await page.locator('.tm-found-goal').first().waitFor()
-  await label('搜索项目').fill('开发')
-  await page.locator('.tm-side').getByText('陈栩', { exact: true }).waitFor()
-  await label('搜索项目').press('Escape')
+  await checkSearchKeyboard()
+  assert.equal(await button('打开日历').count(), 0)
   await button('收起侧栏').click()
+  await button('打开日历').waitFor()
+  assert.equal(await button('日历').count(), 0)
   await button('打开侧栏').click()
+  await button('日历').waitFor()
+  assert.equal(await button('打开日历').count(), 0)
   const headingFits = await page
     .locator('.tm-contact .tm-name')
     .evaluateAll(
@@ -1076,7 +1207,7 @@ try {
   await review.waitFor()
   await page.keyboard.press('Escape')
   await review.waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: /^交付\s*·/ }).click()
+  await page.getByRole('button', { name: /^已完成\s*·/ }).click()
   await button('找负责人对话').click()
   await label('发给林岚').waitFor()
   await checkBotOnly()
@@ -1092,7 +1223,7 @@ try {
   assert.ok(restored.bots.some((bot) => bot.memory === '先汇报风险和预计交付时间。'))
   await checkBotOnly()
   await page.getByRole('combobox', { name: '项目', exact: true }).selectOption(second.project_id)
-  await button('项目设置').click()
+  await openProjectSettings()
   await button('编辑项目').click()
   await button('移除项目').click()
   await dialog('移除项目').waitFor()

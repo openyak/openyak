@@ -1,13 +1,19 @@
 import { t } from '../locale'
+import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown'
+import { ArrowBendUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowBendUpRight'
+import { DayBreak, Welcome } from './ChatHeading'
+import { StreamingReply } from './StreamingReply'
+import { CalendarReceipt } from './CalendarReceipt'
+import './conversation.css'
 import { createPortal } from 'react-dom'
 import { SidebarIcon } from '@phosphor-icons/react/dist/csr/Sidebar'
 import { TargetIcon } from '@phosphor-icons/react/dist/csr/Target'
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle'
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots'
 import { NoteIcon } from '@phosphor-icons/react/dist/csr/Note'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/dist/csr/SlidersHorizontal'
-import type { Bot, Goal, TeamPrediction } from '../../../shared/team'
+import type { Bot, Goal, TeamMessage, TeamPrediction } from '../../../shared/team'
 import {
   IconArrowUp,
   IconChevronRight,
@@ -23,21 +29,40 @@ import { Avatar, BotOptions, Priority, Status, Picker } from './common'
 import { Report } from './Report'
 import { Delivery, DeliveryResult } from './Delivery'
 import { Decision, GoalControls, Progress, RuntimeInbox } from './TeamGoals'
+import { useVoiceInput } from './useVoiceInput'
 import { EnableCodex, InsertText, useConnection } from './StartChat'
 import { Proposal } from './Proposal'
 import {
   botName, chatActivity, elapsedTime, emptyDraft, goalHeading, goalSummary, isPeriodicReport, isTeamUpdate, latestFailures,
-  openGoal, sortGoals, stamp, versions, type ChatDraft, type Session,
+  openGoal, secretaryDeliveries, sortGoals, stamp, textDelivery, versions, workActivity, type ChatDraft, type Session,
 } from './model'
 
+// Only fold the error when the same request in this chat got an actual reply.
+function answeredRetry(messages: TeamMessage[], index: number) {
+  const original = messages[index - 1]
+  const error = messages[index]
+  const retry = messages[index + 1]
+  const answer = messages[index + 2]
+  return error.role === 'system' && !!error.client_id &&
+    original?.role === 'user' && original.client_id === error.client_id &&
+    retry?.role === 'user' && retry.text === original.text && retry.goal_id === original.goal_id &&
+    !!retry.client_id && retry.client_id !== original.client_id &&
+    answer?.role === 'bot' && answer.client_id === retry.client_id
+}
+
 // The live clock must not cause each Markdown message to re-render every second.
-function Elapsed({ from }: { from: string }) {
+function Elapsed({ from, updated, delay = 0 }: { from: string; updated?: number; delay?: number }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
+  if (delay && now - Date.parse(from) < delay) return null
   const duration = elapsedTime(from, now)
+  if (updated && now - updated >= 15_000) {
+    const since = elapsedTime(new Date(updated).toISOString(), now)
+    return <span title={t(`Total elapsed time · ${duration}`, `总用时 · ${duration}`)}>{t(`Updated ${since} ago`, `${since}前更新`)}</span>
+  }
   return duration ? <span title={t('Time since assignment, including waits', '自交办起，含等待时间')}>{t(`Elapsed ${duration}`, `已用 ${duration}`)}</span> : null
 }
 
@@ -69,6 +94,10 @@ function GoalRail({ session, goal, bot }: { session: Session; goal?: Goal; bot: 
   if (!goal)
     return (
       <aside className="tm-rail" aria-label={t('Member profile', '成员资料')}>
+        <div className="tm-profile-id">
+          <Avatar bot={bot} large />
+          <div><h2>{bot.name}</h2><span>{bot.role}</span></div>
+        </div>
         <h3>{t('Responsibilities', '岗位职责')}</h3>
         <p className="tm-text">{bot.brief}</p>
         <h3>{t('Reporting lines', '汇报关系')}</h3>
@@ -102,7 +131,7 @@ function GoalRail({ session, goal, bot }: { session: Session; goal?: Goal; bot: 
       <h3>{goal.status === 'delivered' ? t('Delivery summary', '交付结论') : t('Latest update', '最近进展')}</h3>
       <p className="tm-cut">{goalSummary(data, goal)}</p>
       <button className="tm-action" onClick={() => navigate('goal', goal.id)}>
-        {openGoal(goal) ? t('View and manage goal', '查看详情与进度控制') : t('View results and review', '查看成果与验收')}
+        {openGoal(goal) ? t('Manage work', '管理这项工作') : t('View results', '查看成果')}
         <IconChevronRight />
       </button>
       <Progress session={session} goal={goal} compact />
@@ -191,6 +220,8 @@ export function TeamChat({
   const reportMessage = useRef<HTMLElement>(null)
   const flow = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
+  const [away, setAway] = useState(false)
   const client = useRef<{ key: string; id: string } | null>(null)
   const submitting = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -202,10 +233,34 @@ export function TeamChat({
   const failures = latestFailures(messages)
   const proposals = new Map(data.proposals.map((p) => [p.id, p]))
   const dialogs = data.attempts.filter(
-    (a) => a.bot_id === bot.id && a.kind === 'dialog' && (a.status === 'running' || a.status === 'queued'),
+    (a) =>
+      a.bot_id === bot.id && a.kind === 'dialog' && !a.call && (a.status === 'running' || a.status === 'queued'),
+  )
+  const running = dialogs.find(
+    (a) =>
+      a.status === 'running' && !a.client_id?.startsWith('schedule:') && !a.client_id?.startsWith('external:'),
+  )
+  const queued = dialogs.filter(
+    (a) =>
+      a.status === 'queued' &&
+      a.client_id &&
+      messages.some((m) => m.role === 'user' && m.client_id === a.client_id),
+  )
+  // The onboarding prompt belongs to the empty state. Queued messages
+  // already have an editable slot above the composer until they start.
+  const conversation = messages.filter(message =>
+    !message.client_id?.startsWith('welcome:') &&
+    !(message.role === 'user' && queued.some(a => a.client_id === message.client_id))
+  )
+  const tasks = new Set(data.attempts.filter((a) => a.kind === 'work').map((a) => a.id))
+  const guidedMessages = new Set(
+    data.attempts
+      .filter((a) => a.status === 'done' && a.steer_attempt_id && tasks.has(a.steer_attempt_id))
+      .map((a) => a.client_id),
   )
   const goals = sortGoals(data.goals)
   const deliveries = versions(data)
+  const receipts = secretaryDeliveries(data)
   const origin = deliveries.find((g) => g.id === (assign ? base : target))
   const selectTarget = (id: string) => {
     updateDraft({ target: id, base: '', assign: false })
@@ -272,7 +327,15 @@ export function TeamChat({
     const scroller = transcript.current
     if (!scroller || !flow.current) return
     const follow = () => {
-      if (stick.current) scroller.scrollTop = scroller.scrollHeight
+      if (!stick.current) {
+        const gap = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+        setAway(gap > 100)
+        if (gap > 38) return
+        stick.current = true
+      }
+      scroller.scrollTop = scroller.scrollHeight
+      lastTop.current = scroller.scrollTop
+      setAway(false)
     }
     const observer = new ResizeObserver(follow)
     observer.observe(scroller)
@@ -281,118 +344,195 @@ export function TeamChat({
     return () => observer.disconnect()
   }, [])
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
+  const reply = !assign && running && (running.goal_id ?? '') === (current?.id ?? '') ? running : undefined
+  const work =
+    !assign &&
+    !running &&
+    bot.engine === 'codex' &&
+    data.attempts.find(
+      (a) =>
+        a.kind === 'work' &&
+        a.bot_id === bot.id &&
+        a.status === 'running' &&
+        a.goal_id &&
+        a.goal_id === (current?.id ?? activity?.goal.id) &&
+        !data.goals.find((g) => g.id === a.goal_id)?.client_id?.startsWith('external:'),
+    )
+  const [sending, setSending] = useState('')
+  const waitingForSlot = data.attempts.filter((a) => a.status === 'running').length >= data.settings.concurrency
+  const submit = async (text: string, action: 'send' | 'hold' | 'task' = 'send') => {
     if (!text.trim() || disabled || busy || submitting.current) return
     submitting.current = true
-    if (bot.engine === 'codex' && !await connection.check()) {
+    setSending(text)
+    try {
+      if (bot.engine === 'codex' && !running && !work && !connection.connected && !(await connection.check()))
+        return
+      // A shorthand follow-up only makes sense in the original private dialog.
+      // Never send it as a stand-alone work order or broadcast a transcript.
+      const followUp =
+        assign &&
+        canPropose &&
+        messages.some((m) => m.role === 'user') &&
+        /刚才|刚刚|上面|之前|照旧|照做|就这样|按.{0,8}(说|聊|讨论|方案)|^(开始|继续|做吧|可以|好的?)[吧了。！! ]*$|as (discussed|above|agreed)|go ahead|do (it|that)|same as|proceed|previous|earlier|what we/i.test(
+          text,
+        )
+      if (followUp && (readOnly || reviewer || base || title.trim() || priority !== emptyDraft.priority)) {
+        session.report(
+          t(
+            'Write out the full requirements to keep your assignment options, or return to chat to discuss a plan.',
+            '请写全要求以保留交办选项，或返回对话，让负责人根据刚才的讨论拟定方案。',
+          ),
+        )
+        return
+      }
+      const direct = assign && !followUp
+      const params = {
+        bot_id: bot.id,
+        expected_bot_revision: bot.revision,
+        text: text.trim(),
+        ...(direct
+          ? {
+              reviewer_id: reviewer || null,
+              title: title.trim() || undefined,
+              priority,
+              read_only: readOnly,
+              ...(base ? { base_goal_id: base === 'source' ? null : base } : {}),
+            }
+          : {
+              goal_id: action === 'task' && work ? work.goal_id : current?.id,
+              predictions: session.predictions,
+              ...(!assign && action === 'task' && work
+                ? { steer_attempt_id: work.id }
+                : action === 'hold'
+                  ? { hold_for_attempt_id: reply?.id || (work ? work.id : undefined) }
+                  : reply
+                    ? { steer_attempt_id: reply.id }
+                    : {}),
+            }),
+      }
+      const key = JSON.stringify([assign, params])
+      if (client.current?.key !== key) client.current = { key, id: crypto.randomUUID() }
+      const id = client.current.id
+      stick.current = true
+      expect(id)
+      const next = await mutate(direct ? 'goal.create' : 'dialog.send', { ...params, client_id: id })
+      if (!next) {
+        dismiss()
+        return
+      }
+      client.current = null
+      if (direct) {
+        updateDraft({ ...emptyDraft, target: next.goals.find((g) => g.client_id === id)?.id ?? '' })
+      } else updateDraft({ text: '', assign: false })
+      if (!document.querySelector('dialog[open]')) input.current?.focus()
+    } finally {
       submitting.current = false
-      return
+      setSending('')
     }
-    // A shorthand follow-up only makes sense in the original private dialog.
-    // Never send it as a stand-alone work order or broadcast a transcript.
-    const followUp = assign && canPropose && messages.some(m => m.role === 'user') &&
-      /刚才|刚刚|上面|之前|照旧|照做|就这样|按.{0,8}(说|聊|讨论|方案)|^(开始|继续|做吧|可以|好的?)[吧了。！! ]*$|as (discussed|above|agreed)|go ahead|do (it|that)|same as|proceed|previous|earlier|what we/i.test(text)
-    if (followUp && (readOnly || reviewer || base || title.trim() || priority !== emptyDraft.priority)) {
-      submitting.current = false
-      session.report(t('Write out the full requirements to keep your assignment options, or return to chat to discuss a plan.',
-        '请写全要求以保留交办选项，或返回对话，让负责人根据刚才的讨论拟定方案。'))
-      return
-    }
-    const direct = assign && !followUp
-    const params = {
-      bot_id: bot.id,
-      expected_bot_revision: bot.revision,
-      text: text.trim(),
-      ...(direct
-        ? {
-            reviewer_id: reviewer || null, title: title.trim() || undefined, priority, read_only: readOnly,
-            ...(base ? { base_goal_id: base === 'source' ? null : base } : {}),
-          }
-        : { goal_id: current?.id, predictions: session.predictions }),
-    }
-    const key = JSON.stringify([assign, params])
-    if (client.current?.key !== key) client.current = { key, id: crypto.randomUUID() }
-    const id = client.current.id
-    stick.current = true
-    expect(id)
-    const next = await mutate(direct ? 'goal.create' : 'dialog.send', { ...params, client_id: id })
-    submitting.current = false
-    if (!next) {
-      dismiss()
-      return
-    }
-    client.current = null
-    if (direct) {
-      updateDraft({ ...emptyDraft, target: next.goals.find((g) => g.client_id === id)?.id ?? '' })
-    } else updateDraft({ text: '', assign: false })
-    input.current?.focus()
   }
 
+  const voice = useVoiceInput(
+    input,
+    text,
+    disabled || busy || !!sending || connection.checking,
+    (value) => {
+      dismiss()
+      updateDraft({ text: value })
+    },
+    submit,
+  )
+  const stopReply = running && !voice.active && !text.trim() && !assign
+  const stopLabel = canPropose ? t('Stop reply', '停止回复') : t('Stop request', '停止本次咨询')
+  const railLabel = goal
+    ? showRail ? t('Hide progress', '收起进度') : t('Show progress', '展开进度')
+    : showRail ? t('Hide member profile', '收起成员资料') : t('Show member profile', '展开成员资料')
+  const sendLabel = assign
+    ? t('Submit goal', '提交目标')
+    : reply
+      ? t('Steer reply', '引导当前回复')
+      : canPropose
+        ? t('Send message', '发送消息')
+        : t('Send question', '发送咨询')
+  const stop = () => {
+    if (running && !busy) void mutate('attempt.cancel', { attempt_id: running.id })
+  }
   return (
     <div className="tm-chat">
       {tools &&
         createPortal(
           <button
             ref={toggle}
-            className="tm-rail-toggle"
-            aria-label={
-              goal ? (showRail ? t('Hide progress', '收起进度') : t('Show progress', '展开进度')) : showRail ? t('Hide member profile', '收起成员资料') : t('Show member profile', '展开成员资料')
-            }
+            className="icon-btn tm-rail-toggle"
+            aria-label={railLabel}
             aria-expanded={showRail}
-            title={showRail ? t('Hide sidebar', '收起侧栏') : goal ? t('View progress', '查看工作进度') : t('View member profile', '查看成员资料')}
+            title={railLabel}
             onClick={() => setShowRail(!showRail)}
           >
-            {goal ? (
-              <Status
-                goal={goal}
-                pending={data.decisions.some((d) => d.goal_id === goal.id && d.status === 'open')}
-              />
-            ) : (
-              <span>{t('Member profile', '成员资料')}</span>
-            )}
             <SidebarIcon size={19} mirrored weight={showRail ? 'fill' : 'regular'} />
           </button>,
           tools,
         )}
-      <div className={(messages.length && !welcome) || controls ? 'tm-column' : 'tm-column empty'}>
+      <div className={(messages.length && !welcome) || controls || sending || running ? 'tm-column' : 'tm-column empty'}>
         <div
           ref={transcript}
           className="tm-transcript"
           role="log"
           aria-label={t(`Chat with ${bot.name}`, `与${bot.name}的对话`)}
+          onClickCapture={(event) => {
+            // Opening a long result is a request to read from the beginning.
+            // Suspend bottom following before the native <details> resizes.
+            const summary = event.target instanceof Element && event.target.closest('summary')
+            if (!summary || !(summary.parentElement instanceof HTMLDetailsElement) || summary.parentElement.open) return
+            stick.current = false
+            const log = event.currentTarget
+            requestAnimationFrame(() => {
+              if (!summary.isConnected || !summary.parentElement?.hasAttribute('open')) return
+              const top = summary.getBoundingClientRect().top - log.getBoundingClientRect().top
+              if (top > log.clientHeight / 2) log.scrollTop += top - 16
+            })
+          }}
           onScroll={(event) => {
             const el = event.currentTarget
-            stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 56
+            const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+            // A scroll event from the previous token may arrive *after* the
+            // next card has grown. A larger gap alone doesn't mean the reader
+            // moved up. Only detach when they actually scroll back.
+            if (gap < 38) stick.current = true
+            else if (el.scrollTop < lastTop.current - 0.5) stick.current = false
+            lastTop.current = el.scrollTop
+            setAway(!stick.current && gap > 100)
           }}
         >
           <div className="tm-flow" ref={flow}>
-            {welcome && (
-              <div className="tm-greeting">
-                <h2>{welcome[0]}</h2>
-                <p className="tm-text">{t(
-                  `I’m ${bot.name}, your project lead for ${session.projectName}. I’ll work out the details and bring in help as needed.${secretary ? ` ${secretary.name} will keep you updated.` : ''}`,
-                  `我是${bot.name}，负责推进「${session.projectName}」。我会和你理清需求、按需找人。${secretary ? `秘书${secretary.name}会帮你跟进进度。` : ''}`
-                )}</p>
-              </div>
+            {welcome && !sending && (
+              <Welcome title={welcome[0]}>
+                {t(
+                  `I’ll help you plan ${session.projectName} and build the team.${secretary ? ` ${secretary.name} will keep you updated.` : ''}`,
+                  `我会和你一起定下「${session.projectName}」的计划和分工。${secretary ? `${secretary.name}会帮你跟进进度。` : ''}`
+                )}
+              </Welcome>
             )}
-            {!messages.length && (
-              <div className="tm-greeting">
-                <h2>{assign ? t(`What should ${bot.name} work on?`, `交给${bot.name}什么任务？`) : t(`Chat with ${bot.name}`, `和${bot.name}聊聊`)}</h2>
-                <p className="tm-text">{bot.brief}</p>
-              </div>
+            {!messages.length && !sending && (
+              <Welcome title={assign ? t(`What should ${bot.name} work on?`, `交给${bot.name}什么任务？`) : t(`Chat with ${bot.name}`, `和${bot.name}聊聊`)}>
+                {bot.brief}
+              </Welcome>
             )}
-            {!welcome && messages.map((message) => {
+            {conversation.map((message,index) => {
+              const invitation=message.role==='bot' && message.client_id && data.calls?.find(c=>c.invitation_id===message.client_id && c.organizer_id===bot.id)
+              const guided = message.role==='user' && message.client_id && guidedMessages.has(message.client_id)
               const proposal = proposals.get(message.id)
               const linked = data.goals.find((g) => g.id === message.goal_id)
               const start = linked && linked.client_id && linked.client_id === message.client_id
+              const receipt = linked && receipts.has(message.id)
               return (
+                <Fragment key={message.id}>
+                <DayBreak at={message.created_at} previous={conversation[index - 1]?.created_at} />
                 <article
-                  key={message.id}
                   ref={unreadReport === message.id ? reportMessage : undefined}
+                  aria-label={message.role === 'bot' ? bot.name : message.role === 'user' ? t('You', '你') : undefined}
                   className={`tm-message ${message.role}`}
                 >
-                  <div>
+                  <div className="tm-message-body">
                     {isTeamUpdate(message) && (
                       <div className="tm-report-label">
                         {message.client_id?.startsWith('schedule:') && message.client_id.endsWith(':once')
@@ -400,7 +540,6 @@ export function TeamChat({
                           : isPeriodicReport(message)
                           ? <><CalendarDotsIcon size={16} /><span>{t('Scheduled report', '定期汇报')}</span></>
                           : <><NoteIcon size={16} /><span>{t('Project update', '项目简报')}</span></>}
-                        <time dateTime={message.created_at}>{stamp(message.created_at)}</time>
                       </div>
                     )}
                     {linked && (
@@ -410,7 +549,7 @@ export function TeamChat({
                         title={goalHeading(linked)}
                         onClick={() => navigate('goal', linked.id)}
                       >
-                        {start && message.role === 'bot' ? (
+                        {(start || receipt) && message.role === 'bot' ? (
                           <CheckCircleIcon size={16} />
                         ) : (
                           <TargetIcon size={15} />
@@ -424,7 +563,7 @@ export function TeamChat({
                             )
                           ) : (
                             <>
-                              {start ? t('Delivered', '交付') : t('Linked goal', '关联目标')} · {goalHeading(linked)}
+                              {start || receipt ? t('Ready', '已完成') : t('View details', '查看详情')} · {goalHeading(linked)}
                             </>
                           )}
                         </span>
@@ -436,11 +575,30 @@ export function TeamChat({
                         <DeliveryResult session={session} goal={linked} />
                         <Delivery session={session} goal={linked} onContinue={() => selectTarget(linked.id)} />
                       </>
+                    ) : receipt && linked.result && linked.result.trim() === message.text.trim() ? (
+                      <DeliveryResult session={session} goal={linked} />
                     ) : message.role === 'bot' && !message.client_id?.startsWith('welcome:') && !message.client_id?.startsWith('secretary:') ? (
                       <Report text={message.text} session={session} goal={linked} />
+                    ) : answeredRetry(conversation, index) ? (
+                      <details className="tm-details tm-previous-attempt">
+                        <summary>{t('Resent successfully', '已重新发送成功')}</summary>
+                        <div className="tm-text">{message.text}</div>
+                      </details>
                     ) : (
                       <div className="tm-text">{message.text}</div>
                     )}
+                    {receipt && (
+                      <>
+                        <Delivery session={session} goal={linked} />
+                        {linked.result && linked.result.trim() !== message.text.trim() && (
+                          <details className="tm-details">
+                            <summary>{t('Full result', '查看完整成果')}</summary>
+                            <Report text={linked.result} session={session} goal={linked} />
+                          </details>
+                        )}
+                      </>
+                    )}
+                    {guided && <span className="tm-sub">{t('Steered the active task', '已引导当前任务')}</span>}
                     {linked?.status === 'failed' && linked.owner_id === bot.id && failures.get(linked.id) === message.id && (
                       <div className="tm-recovery">
                         <GoalControls session={session} goal={linked} recoveryOnly />
@@ -457,28 +615,32 @@ export function TeamChat({
                         <button className="tm-link" onClick={connection.connect}>{t('Sign in with ChatGPT', '使用 ChatGPT 登录')}</button>
                       </div>
                     )}
+                    {invitation && <CalendarReceipt call={invitation} session={session}/>}
                     {proposal && <Proposal session={session} proposal={proposal} onAssigned={selectTarget} />}
-                    <MessageTools text={message.text} time={message.created_at} report={session.report} />
+                    <MessageTools text={receipt && linked.result ? linked.result : message.text} time={message.created_at} report={session.report} />
                   </div>
                 </article>
+                </Fragment>
               )
             })}
-            {!!dialogs.length && (
-              <div className="tm-actions">
-                <span className="tm-pulse" />
-                <small>
-                  {dialogs[0].status === 'running'
-                    ? t(`${bot.name} is replying`, `${bot.name}正在回复`)
-                    : t(`Waiting for ${bot.name}`, `${bot.name}等待回复`)}
-                </small>
-                <button
-                  disabled={busy}
-                  className="tm-link"
-                  onClick={() => void mutate('attempt.cancel', { attempt_id: dialogs[0].id })}
-                >
-                  <IconStop />
-                  {canPropose ? t('Stop reply', '停止回复') : t('Stop request', '停止本次咨询')}
-                </button>
+            {sending && !(latest?.role === 'user' && latest.text === sending) && (
+              <article className="tm-message user tm-outgoing">
+                <div className="tm-text">{sending}</div>
+              </article>
+            )}
+            {running && <StreamingReply key={running.task_id} task={running.task_id} bot={bot} />}
+            {(running || sending) && (
+              <div className="tm-turn-state">
+                <span role="status">
+                  {sending ? t('Sending…', '发送中…') : t(`${bot.name} is replying`, `${bot.name}正在回复`)}
+                </span>
+                {!sending && running?.started_at && <Elapsed from={running.started_at} delay={5000} />}
+                {!sending && running && !stopReply && (
+                  <button type="button" className="tm-link" disabled={busy} onClick={stop}>
+                    <IconStop />
+                    {stopLabel}
+                  </button>
+                )}
               </div>
             )}
             {decisions.map((d) => (
@@ -488,6 +650,101 @@ export function TeamChat({
           </div>
         </div>
         <div className="tm-compose-shell">
+          {away && (
+            <button
+              className="tm-jump"
+              aria-label={t('Jump to latest', '回到最新消息')}
+              onClick={() => {
+                const el = transcript.current
+                if (el) {
+                  stick.current = true
+                  setAway(false)
+                  el.scrollTo({
+                    top: el.scrollHeight,
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                      ? 'instant'
+                      : 'smooth',
+                  })
+                }
+              }}
+            >
+              <ArrowDownIcon size={18} />
+            </button>
+          )}
+          {!!queued.length && (
+            <div className="tm-queue" aria-live="polite">
+              {queued.map((a) => {
+                const message = messages.find((m) => m.role === 'user' && m.client_id === a.client_id)!
+                const promote =
+                  running && (a.goal_id ?? null) === (running.goal_id ?? null)
+                    ? running
+                    : work && work.goal_id === a.goal_id
+                      ? work
+                      : undefined
+                return (
+                  <div className="tm-queue-item" key={a.id}>
+                    <span>
+                      {a.steer_attempt_id
+                        ? t('Steering…', '引导中…')
+                        : a.hold_for_attempt_id || running
+                          ? t('Next', '下一轮')
+                          : waitingForSlot
+                            ? t('Waiting for capacity', '等待空位')
+                            : t('Queued', '排队中')}
+                    </span>
+                    <span className="tm-name" title={message.text}>
+                      {message.text}
+                    </span>
+                    {!a.steer_attempt_id && (
+                      <>
+                        {promote && (
+                          <button
+                            type="button"
+                            className="tm-link"
+                            disabled={busy}
+                            onClick={() =>
+                              void mutate('dialog.send', {
+                                bot_id: bot.id,
+                                expected_bot_revision: bot.revision,
+                                text: message.text,
+                                goal_id: a.goal_id,
+                                client_id: a.client_id,
+                                steer_attempt_id: promote.id,
+                              })
+                            }
+                          >
+                            {promote.kind === 'work'
+                              ? t('Steer task', '引导当前任务')
+                              : t('Steer now', '立即引导')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          aria-label={t('Remove from queue', '撤回')}
+                          title={t('Remove from queue', '撤回')}
+                          disabled={busy}
+                          onClick={async () => {
+                            const next = await mutate('attempt.cancel', { attempt_id: a.id, queued_only: true })
+                            if (
+                              next?.attempts.some((m) => m.id === a.id && m.status === 'cancelled') &&
+                              !text &&
+                              !voice.active
+                            ) {
+                              updateDraft({ text: message.text, assign: false, target: message.goal_id ?? '' })
+                              input.current?.focus()
+                            }
+                          }}
+                        >
+                          <IconClose size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
           {activity && (
             <div className="tm-activity-row">
             <button
@@ -501,12 +758,14 @@ export function TeamChat({
               <span className="tm-pulse" />
               <span className="tm-activity-copy" role="status">
                 <span className="tm-activity-stage">
-                  <span className="tm-name">{activity.phase}</span>
+                  <span key={activity.phase} className="tm-name tm-phase">{activity.phase}</span>
                   {activity.multiple && <span className="tm-name"> · {goalHeading(activity.goal)}</span>}
                 </span>
                 {activity.reason && <span className="tm-activity-note tm-cut">{activity.reason}</span>}
               </span>
-              {activity.state !== 'paused' && <Elapsed key={activity.goal.id} from={activity.goal.created_at} />}
+              {activity.state !== 'paused' && (
+                <Elapsed key={activity.goal.id} from={activity.goal.created_at} updated={workActivity(data, activity.goal).at(-1)?.at} />
+              )}
               <IconChevronRight size={14} />
             </button>
             {activity.state !== 'paused' && activity.goal.owner_id === bot.id && (
@@ -538,7 +797,7 @@ export function TeamChat({
               </button>
             </div>
           ) : (
-            <form className="tm-compose" onSubmit={submit}>
+            <form className="tm-compose" onSubmit={event => { event.preventDefault(); voice.submit() }}>
               {assign && canPropose && <p className="tm-sub">{t('Quick assignment starts immediately. Include all requirements, or return to chat for a plan.', '快捷交办会直接开始。请写全要求，或返回对话，先和负责人确认方案。')}</p>}
               {assign && expanded && (
                 <div className="tm-form">
@@ -565,7 +824,7 @@ export function TeamChat({
                     <label>
                       {t('Starting point', '从哪里开始')}
                       <Picker value={base} onChange={(e) => updateDraft({ base: e.target.value })}>
-                        <option value="">{data.managed ? t('Continue from the latest delivery', '自动接续最近交付') : t('Original project folder', '项目原目录')}</option>
+                        <option value="">{data.managed && deliveries.some(g => !textDelivery(g)) ? t('Continue from the latest files', '自动接续最近的文件') : t('Original project folder', '项目原目录')}</option>
                         {data.managed && <option value="source">{t('Original project folder', '项目原目录')}</option>}
                         {deliveries.map((g) => (
                           <option key={g.id} value={g.id}>{goalHeading(g)} · {stamp(g.updated_at)}</option>
@@ -594,20 +853,22 @@ export function TeamChat({
                 <textarea
                   ref={input}
                   autoFocus={(!!welcome || focusTarget) && !disabled}
-                  value={text}
-                  readOnly={busy || connection.checking}
+                  value={voice.value}
+                  readOnly={busy || connection.checking || voice.active}
                   maxLength={16000}
                   rows={1}
                   aria-label={t(`Message ${bot.name}`, `发给${bot.name}`)}
                   aria-describedby={suggestion ? hintId : undefined}
-                  aria-keyshortcuts={suggestion ? 'Tab Escape' : undefined}
-                  placeholder={suggestion ? '' : assign ? t('Describe the outcome and requirements…', '描述要交付的成果和要求…') : welcome
+                  aria-keyshortcuts={suggestion ? 'Tab Escape' : (reply || work) && text.trim() ? 'Enter Tab' : undefined}
+                  placeholder={voice.placeholder ?? (suggestion ? '' : assign ? t('Describe the outcome and requirements…', '描述要交付的成果和要求…') : origin
+                    ? t('What would you like to change?', '哪里想改一改？')
+                    : welcome
                     ? t('Share your idea or give me a first task…', '说说你的想法，或直接交给我第一件事…')
                     : canPropose && bot.system_role === 'secretary'
-                    ? t('Ask for an update or schedule a report…', '问问最近的进展，或让我安排汇报…')
+                    ? t('Ask for an update or schedule a meeting…', '问问进展，或让我安排会议…')
                     : canPropose && lead
-                    ? t(`Ask ${bot.name} about progress, project ideas or team changes…`, `和${bot.name}聊进展、项目改进或团队调整…`)
-                    : t(`Message ${bot.name}…`, `给${bot.name}发消息…`)}
+                    ? t(`Message ${bot.name} about this project…`, `和${bot.name}聊聊这个项目…`)
+                    : t(`Message ${bot.name}…`, `给${bot.name}发消息…`))}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
                   onCompositionStart={dismiss}
@@ -617,7 +878,7 @@ export function TeamChat({
                   }}
                   onKeyDown={(event) => {
                     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
-                    if (suggestion && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                    if (!voice.active && suggestion && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
                       if (event.key === 'Tab') {
                         event.preventDefault()
                         acceptSuggestion()
@@ -630,13 +891,18 @@ export function TeamChat({
                         return
                       }
                     }
+                    if (!voice.active && !assign && text.trim() && (reply || work) && event.key==='Tab' && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+                      event.preventDefault()
+                      void submit(text,'hold')
+                      return
+                    }
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault()
                       event.currentTarget.form?.requestSubmit()
                     }
                   }}
                 />
-                {suggestion && (
+                {!voice.active && suggestion && (
                   <div className="tm-prediction">
                     <span className="tm-prediction-text" aria-hidden="true">{suggestion}</span>
                     <button
@@ -724,15 +990,58 @@ export function TeamChat({
                     </label>
                   )
                 )}
-                <button
-                  type="submit"
-                  aria-label={assign ? t('Submit goal', '提交目标') : canPropose ? t('Send message', '发送消息') : t('Send question', '发送咨询')}
-                  className="tm-send"
-                  disabled={!text.trim() || busy || connection.checking}
-                >
-                  <IconArrowUp size={22} />
-                </button>
+                {voice.control}
+                {!voice.active && (stopReply ? (
+                  <button
+                    key="stop"
+                    type="button"
+                    className="tm-send tm-stop"
+                    disabled={busy}
+                    aria-label={stopLabel}
+                    title={stopLabel}
+                    onClick={stop}
+                  >
+                    <IconStop size={17} />
+                  </button>
+                ) : (
+                  <button
+                    key="send"
+                    type="submit"
+                    aria-label={sendLabel}
+                    className="tm-send"
+                    disabled={!voice.canSubmit}
+                  >
+                    {reply ? <ArrowBendUpRightIcon weight="bold" size={18} /> : <IconArrowUp size={22} />}
+                  </button>
+                ))}
               </div>
+              {!voice.active && !assign && !!text.trim() && (reply || work) && (
+                <div className="tm-followups">
+                  {reply ? (
+                    <span>
+                      {t('Steer reply', '引导当前回复')} <kbd>↵</kbd>
+                    </span>
+                  ) : (
+                    <button
+                      className="tm-link"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void submit(text, 'task')}
+                    >
+                      {t('Steer task', '引导当前任务')}
+                    </button>
+                  )}
+                  <button
+                    className="tm-link"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void submit(text, 'hold')}
+                  >
+                    {t('Queue for next turn', '留到下一轮')} <kbd>Tab</kbd>
+                  </button>
+                </div>
+              )}
+              {voice.notice}
             </form>
           )}
         </div>
