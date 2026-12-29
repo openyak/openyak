@@ -373,9 +373,10 @@ export type ElicitationResponse =
 
 // Bridge exposed by the preload as window.openyak
 
-export interface CoreExit {
-  code: number | null
-  signal: string | null
+/** `running` may follow `restarting`. Read everything again after that. */
+export interface CoreState {
+  status: 'starting' | 'running' | 'restarting' | 'stopped'
+  detail?: string
 }
 
 export interface TeamAccess {
@@ -419,43 +420,24 @@ export interface OpenYakApi {
   onNotification(cb: (n: Notification) => void): () => void
   onPermissionRequest(cb: (req: PermissionRequest) => Promise<PermissionResponse | null>): () => void
   onElicitationRequest(cb: (req: ElicitationRequest) => Promise<ElicitationResponse | null>): () => void
-  onCoreExited(cb: (exit: CoreExit) => void): () => void
+  coreState(): Promise<CoreState>
+  onCoreState(cb: (state: CoreState) => void): () => void
+  restartCore(): Promise<void>
+  showLogs(): Promise<void>
+  /** Write a rendering failure to the local log. */
+  reportError(text: string): Promise<void>
   pickDirectory(): Promise<string | null>
-  /** Files and/or folders chosen in the OS dialog; empty when cancelled. */
-  pickFiles(): Promise<string[]>
   /** Save a rendered Mermaid diagram using the native OS dialog. */
   saveDiagram(svg: string): Promise<boolean>
-  /** Save a user-attached image using the native OS dialog. */
-  saveImage(image: { mimeType: string; data: string; suggestedName?: string }): Promise<boolean>
   /** Open a trusted HTTPS setup page in the user's default browser. */
   openExternal(url: string): Promise<void>
-  /** Resolve inside the Task's execution cwd, determined by Core (including projectless Chats). */
-  resolveProjectFile(
-    taskId: string,
-    reference: ProjectFileReference,
-  ): Promise<ResolvedProjectFile | null>
-  inspectProjectFile(
-    taskId: string,
-    reference: ProjectFileReference,
-  ): Promise<ProjectFilePreview>
-  openProjectFile(taskId: string, reference: ProjectFileReference): Promise<void>
-  revealProjectFile(taskId: string, reference: ProjectFileReference): Promise<void>
   /** Inventory from the public Codex App Server used by the official desktop host. */
   codexConnected(): Promise<boolean>
   connectCodex(): Promise<void>
   codexCapabilities(projectPath?: string | null): Promise<CodexHostCapabilities>
   setCodexSkillEnabled(path: string, enabled: boolean): Promise<boolean>
-  /** Validate a generated file against its project and create a short-lived preview URL. */
-  inspectArtifact(
-    taskId: string,
-    artifact: ArtifactReference,
-  ): Promise<ArtifactPreview>
-  openArtifact(taskId: string, filePath: string): Promise<void>
-  revealArtifact(taskId: string, filePath: string): Promise<void>
   /** Apply the user's theme to Electron chrome and the renderer. */
   setTheme(theme: ThemePreference): Promise<void>
-  /** On-disk path of a dropped or pasted File, or '' when it has none (clipboard images). */
-  pathForFile(file: File): string
 }
 
 declare global {

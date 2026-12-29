@@ -22,12 +22,14 @@ fn assign(t: &mut Team, bot: usize, priority: u8) -> String {
     t.goals.last().unwrap().id.clone()
 }
 fn claim(t: &mut Team) -> Attempt {
+    assert_eq!(t.unknown_word(), None);
     t.claim(&["codex".into()], &Default::default())
         .unwrap()
         .0
         .unwrap()
 }
 fn act(t: &mut Team, a: &Attempt, input: Value) -> Result<()> {
+    assert_eq!(t.unknown_word(), None);
     let mut next = t.clone();
     let bound = next.active_task(a.task_id.as_deref().unwrap())?.clone();
     next.attempts
@@ -1669,4 +1671,164 @@ fn voice_round_allows_direct_followups_but_caps_each_member_and_the_whole_round(
         &engines,
     ).is_err());
     assert_eq!(t.calls[0].lines.len(), 13);
+}
+
+#[test]
+fn build_output_is_delivered_reviewed_and_never_dropped_silently() -> Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(new_id());
+    let source = root.join("managed").join(new_id());
+    fs::create_dir_all(&source)?;
+    let root = root.canonicalize()?;
+    let mut t = setup();
+    t.managed = true;
+    assign(&mut t, 2, 1);
+    let a = claim(&mut t);
+    let dir = workspace::prepare(
+        &root,
+        &t.project_id,
+        source.to_str().unwrap(),
+        Some(&t.goals[0]),
+        None,
+        "v1",
+    )?;
+    t.goals[0].workspace = dir.clone();
+    let d = Path::new(&dir);
+    for folder in ["dist", "build", "node_modules/x"] {
+        fs::create_dir_all(d.join(folder))?;
+    }
+    fs::write(d.join("package.json"), "{}")?;
+    fs::write(d.join("dist/index.html"), "v1")?;
+    fs::write(d.join("build/report.csv"), "v1")?;
+    fs::write(d.join(".gitignore"), "node_modules")?;
+    fs::write(d.join(".env"), "private")?;
+    fs::write(d.join(".env.example"), "KEY=")?;
+    fs::write(d.join("node_modules/x/index.js"), "")?;
+
+    // The Bot learns during its turn that a cited file would be left out.
+    let cites = |evidence: &str| {
+        delivery::check_evidence(
+            &root,
+            &t,
+            &a,
+            &json!({"action":"deliver","text":"ok","evidence":[evidence]}),
+        )
+    };
+    assert!(cites("Saved `./.env`.").is_err());
+    assert!(cites("Copy .env.example, then open dist/index.html").is_ok());
+
+    let pending = json!({"action":"deliver","text":"ok","evidence":["dist/index.html"]});
+    let first = delivery::capture(&root, &t, &a, &pending)?.unwrap();
+    assert_eq!(
+        first.files.keys().collect::<Vec<_>>(),
+        [
+            ".env.example",
+            ".gitignore",
+            "build/report.csv",
+            "dist/index.html",
+            "package.json"
+        ]
+    );
+    assert_eq!(first.omitted, [".env"]);
+    // A reviewer cannot approve build output that changed after submission.
+    fs::write(d.join("dist/index.html"), "changed")?;
+    assert_ne!(
+        delivery::capture(&root, &t, &a, &pending)?.unwrap().hash,
+        first.hash
+    );
+    act(&mut t, &a, pending)?;
+    let hash = first.hash.clone();
+    delivery::record(&mut t, &a, first)?;
+    assert_eq!(t.goals[0].artifacts[0], "dist/index.html");
+    assert_eq!(t.goals[0].omitted, [".env"]);
+
+    // The next version starts with everything the owner received.
+    let next = root.join("next");
+    delivery::inherit(&root, &t.project_id, &t.goals[0], &next)?;
+    assert_eq!(fs::read_to_string(next.join("dist/index.html"))?, "v1");
+    assert_eq!(t.goals[0].delivery_hash, hash);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn deliveries_recorded_before_the_format_change_can_still_be_continued() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    let root = std::env::temp_dir().join(new_id());
+    let goal = new_id();
+    let dir = root.join("team-workspaces/p").join(&goal);
+    fs::create_dir_all(dir.join("dist"))?;
+    let root = root.canonicalize()?;
+    let dir = root.join("team-workspaces/p").join(&goal);
+    fs::write(dir.join("a.txt"), "a")?;
+    fs::write(dir.join(".gitignore"), "dist")?;
+    fs::write(dir.join("dist/a.js"), "a")?;
+    // What the previous version stored for this folder: a.txt alone.
+    let mut tree = Sha256::new();
+    tree.update(5u64.to_be_bytes());
+    tree.update("a.txt");
+    tree.update(format!("{:x}", Sha256::digest("a")));
+    let base = Goal {
+        id: goal,
+        workspace: dir.to_string_lossy().into_owned(),
+        delivery_hash: format!("{:x}", tree.finalize()),
+        ..Default::default()
+    };
+    delivery::inherit(&root, "p", &base, &root.join("next"))?;
+    assert!(root.join("next/a.txt").is_file());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn goals_stop_at_the_token_limit_and_ignore_cached_context() {
+    let used = |usage: Value| {
+        let attempt = Attempt {
+            usage,
+            ..Default::default()
+        };
+        attempt.tokens()
+    };
+    // Codex: cached input is part of the input. Claude: it is reported apart.
+    assert_eq!(
+        used(
+            json!({"totalTokens":1_050,"inputTokens":1_000,"cachedInputTokens":900,"outputTokens":50})
+        ),
+        150
+    );
+    assert_eq!(
+        used(
+            json!({"input_tokens":10,"cache_creation_input_tokens":90,"cache_read_input_tokens":5_000,"output_tokens":50})
+        ),
+        150
+    );
+    assert_eq!(used(Value::Null), 0);
+
+    let mut t = setup();
+    let old: Settings = {
+        let mut saved = serde_json::to_value(&t.settings).unwrap();
+        saved.as_object_mut().unwrap().remove("max_ktokens");
+        serde_json::from_value(saved).unwrap()
+    };
+    assert_eq!(old.max_ktokens, 0);
+    assign(&mut t, 0, 1);
+    let target = t.bots[1].id.clone();
+    let first = claim(&mut t);
+    act(
+        &mut t,
+        &first,
+        json!({"action":"delegate","text":"Do it","target_id":target}),
+    )
+    .unwrap();
+    let run = t.attempts.iter_mut().find(|a| a.id == first.id).unwrap();
+    run.usage = json!({"inputTokens":4_000,"outputTokens":1_000});
+    t.settings.max_ktokens = 5;
+    let next = |t: &mut Team| t.claim(&["codex".into()], &Default::default()).unwrap().0;
+    assert!(next(&mut t).is_none());
+    assert_eq!(t.goals[0].status, "paused");
+    t.settings.max_ktokens = 6;
+    t.control("goal.resume", &json!({"goal_id":t.goals[0].id}))
+        .unwrap();
+    assert!(next(&mut t).is_some());
 }

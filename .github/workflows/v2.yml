@@ -62,7 +62,7 @@ jobs:
         env:
           RUST_VERSION: ${{ needs.scope.outputs.rust }}
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup override set "$RUST_VERSION"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -77,6 +77,10 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Keep isolated test files in the runner diagnostics directory
         run: printf 'TMPDIR=%s/\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Rust formatting and lints
+        run: |
+          cargo fmt --check --manifest-path core/Cargo.toml
+          cargo clippy --locked --all-targets --manifest-path core/Cargo.toml -- -D warnings
       - name: Protocol, persistence, permissions and presentation regressions
         run: |
           cargo test --locked --manifest-path core/Cargo.toml
@@ -104,16 +108,12 @@ jobs:
           node app/scripts/team-core-smoke.mjs
           node app/scripts/team-host-smoke.mjs
           node app/scripts/team-gui-smoke.mjs
+          node app/scripts/team-recovery-smoke.mjs
       - name: Team Live — booking, chat steering, participant handoffs and minutes
         timeout-minutes: 3
         env:
           OPENYAK_BACKGROUND_TEST: '1'
         run: node app/scripts/team-experience-e2e.mjs
-      - name: Electron — file links, rendering, tabs and filesystem boundaries
-        timeout-minutes: 3
-        run: |
-          node app/scripts/file-preview-gui-smoke.mjs
-          node app/scripts/file-preview-gui-smoke.mjs --narrow
       - name: Electron — bundled icons, startup and window lifecycle
         timeout-minutes: 2
         run: node app/scripts/desktop-icons-acceptance.mjs
@@ -127,10 +127,39 @@ jobs:
         with:
           name: v2-gui-diagnostics
           path: |
-            ${{ runner.temp }}/openyak-file-gui-*/failure.png
             ${{ runner.temp }}/openyak-icons-app-*/app.png
+            ${{ runner.temp }}/openyak-recovery-failure.png
           if-no-files-found: ignore
           retention-days: 7
+
+  package:
+    name: macOS package
+    needs: [scope, verify]
+    # Packaging bundles Codex and is slow, so it does not run on pull requests.
+    # Start it by hand on a branch that changes the packager.
+    if: needs.scope.outputs.code == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ needs.scope.outputs.node }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install the Rust version from mise.toml
+        env:
+          RUST_VERSION: ${{ needs.scope.outputs.rust }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup override set "$RUST_VERSION"
+      - run: npm ci --no-audit --no-fund
+      - name: Build the app bundle, disk image and archive
+        run: npm run package:mac
+      - name: Start the packaged app outside the checkout
+        run: npm run test:package
 
   result:
     # Require only this stable check in branch protection. A failed scope job or

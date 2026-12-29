@@ -233,12 +233,20 @@ async fn handle(ctx: &Arc<Ctx>, method: &str, params: Value) -> Result<Value, Rp
         "project.delete" => {
             let p: ProjectId = parse(params)?;
             let tasks = store.list_tasks(Some(&p.project_id))?;
+            let source = store.get_project(&p.project_id)?.map(|p| p.path);
             if !store.delete_project(&p.project_id)? {
                 return Err(RpcError::invalid_params("unknown project_id"));
             }
             for task in tasks {
                 ctx.agents.drop_task(&task.id);
             }
+            let (ctx, source) = (ctx.clone(), source.unwrap_or_default());
+            // A large copy can take a while. Deletion resumes after a restart.
+            tokio::task::spawn_blocking(move || {
+                crate::team::project_deleted(&ctx, &p.project_id, &source)
+            })
+            .await
+            .map_err(|e| RpcError::failed(e.to_string()))?;
             json!({})
         }
         "task.list" => {
@@ -390,90 +398,6 @@ fn task_context(ctx: &Arc<Ctx>, task_id: &str) -> Result<(Task, String), RpcErro
     Ok((task, cwd))
 }
 
-#[cfg(test)]
-mod file_context_tests {
-    use super::*;
-    use std::sync::Mutex;
-
-    #[tokio::test]
-    async fn desktop_allows_only_selected_providers_even_for_explicit_requests() {
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let runtimes = serde_json::from_value(json!({"codex":{"command":"fixture"}})).unwrap();
-        let ctx = Arc::new(Ctx {
-            store: crate::store::Store::in_memory().unwrap(),
-            out: Outbound(tx),
-            agents: crate::agents::AgentPool::default()
-                .with_runtimes(runtimes)
-                .configured_only(),
-            projectless_dir: "/workspace".into(),
-            permissions: Mutex::default(),
-            elicitations: Mutex::default(),
-        });
-        let task = ctx.store.create_task(None, "old chat").unwrap();
-        let agents = json!(ctx.agents.list());
-        assert_eq!(agents.as_array().unwrap().len(), 1);
-        assert_eq!(agents[0]["id"], "codex");
-        assert_eq!(ctx.agents.team_engines(), ["codex"]);
-        assert!(locate(&ctx, &task.id, "codex").is_ok());
-        for method in ["agent.connect", "chat.send"] {
-            assert!(handle(
-                &ctx,
-                method,
-                json!({"agent":"claude","task_id":task.id,"text":"test"})
-            )
-            .await
-            .is_err());
-        }
-        assert!(ctx.store.list_messages(&task.id).unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn preview_context_matches_execution_and_legacy_history_is_enriched_without_rewriting() {
-        let (tx, _rx) = mpsc::unbounded_channel();
-        let ctx = Arc::new(Ctx {
-            store: crate::store::Store::in_memory().unwrap(),
-            out: Outbound(tx),
-            agents: crate::agents::AgentPool::default(),
-            projectless_dir: "/workspace/Application Support/projectless".into(),
-            permissions: Mutex::default(),
-            elicitations: Mutex::default(),
-        });
-        let task = ctx.store.create_task(None, "report").unwrap();
-        let context = handle(&ctx, "task.context", json!({"task_id":task.id}))
-            .await
-            .unwrap_or_else(|e| panic!("{}", e.message));
-        assert_eq!(
-            context["cwd"],
-            locate(&ctx, &task.id, "codex")
-                .unwrap_or_else(|e| panic!("{}", e.message))
-                .1
-        );
-        assert!(handle(&ctx, "task.context", json!({"task_id":"missing"}))
-            .await
-            .is_err());
-        let project = ctx
-            .store
-            .create_project("project", "/workspace/project")
-            .unwrap();
-        let project_task = ctx.store.create_task(Some(&project.id), "report").unwrap();
-        assert_eq!(
-            task_context(&ctx, &project_task.id)
-                .unwrap_or_else(|e| panic!("{}", e.message))
-                .1,
-            project.path
-        );
-        let part: Part = serde_json::from_value(json!({"type":"tool_call","id":"write","title":"Write","kind":"edit","status":"completed","_meta":{"claudeCode":{"toolName":"Write"}},"raw_input":{"file_path":"report.md"}})).unwrap();
-        ctx.store
-            .insert_message(&task.id, "assistant", Some("claude"), &[part], "done")
-            .unwrap();
-        let history = handle(&ctx, "chat.history", json!({"task_id":task.id}))
-            .await
-            .unwrap_or_else(|e| panic!("{}", e.message));
-        assert_eq!(history[0]["parts"][1]["kind"], "file.output");
-        assert_eq!(ctx.store.list_messages(&task.id).unwrap()[0].parts.len(), 1);
-    }
-}
-
 async fn chat_send(ctx: &Arc<Ctx>, p: ChatSend) -> Result<Value, RpcError> {
     let store = &ctx.store;
     let (task, cwd) = locate(ctx, &p.task_id, &p.agent)?;
@@ -601,4 +525,88 @@ fn replayable_transcript(
         ));
     }
     Ok(messages)
+}
+
+#[cfg(test)]
+mod file_context_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn desktop_allows_only_selected_providers_even_for_explicit_requests() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let runtimes = serde_json::from_value(json!({"codex":{"command":"fixture"}})).unwrap();
+        let ctx = Arc::new(Ctx {
+            store: crate::store::Store::in_memory().unwrap(),
+            out: Outbound(tx),
+            agents: crate::agents::AgentPool::default()
+                .with_runtimes(runtimes)
+                .configured_only(),
+            projectless_dir: "/workspace".into(),
+            permissions: Mutex::default(),
+            elicitations: Mutex::default(),
+        });
+        let task = ctx.store.create_task(None, "old chat").unwrap();
+        let agents = json!(ctx.agents.list());
+        assert_eq!(agents.as_array().unwrap().len(), 1);
+        assert_eq!(agents[0]["id"], "codex");
+        assert_eq!(ctx.agents.team_engines(), ["codex"]);
+        assert!(locate(&ctx, &task.id, "codex").is_ok());
+        for method in ["agent.connect", "chat.send"] {
+            assert!(handle(
+                &ctx,
+                method,
+                json!({"agent":"claude","task_id":task.id,"text":"test"})
+            )
+            .await
+            .is_err());
+        }
+        assert!(ctx.store.list_messages(&task.id).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn preview_context_matches_execution_and_legacy_history_is_enriched_without_rewriting() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let ctx = Arc::new(Ctx {
+            store: crate::store::Store::in_memory().unwrap(),
+            out: Outbound(tx),
+            agents: crate::agents::AgentPool::default(),
+            projectless_dir: "/workspace/Application Support/projectless".into(),
+            permissions: Mutex::default(),
+            elicitations: Mutex::default(),
+        });
+        let task = ctx.store.create_task(None, "report").unwrap();
+        let context = handle(&ctx, "task.context", json!({"task_id":task.id}))
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(
+            context["cwd"],
+            locate(&ctx, &task.id, "codex")
+                .unwrap_or_else(|e| panic!("{}", e.message))
+                .1
+        );
+        assert!(handle(&ctx, "task.context", json!({"task_id":"missing"}))
+            .await
+            .is_err());
+        let project = ctx
+            .store
+            .create_project("project", "/workspace/project")
+            .unwrap();
+        let project_task = ctx.store.create_task(Some(&project.id), "report").unwrap();
+        assert_eq!(
+            task_context(&ctx, &project_task.id)
+                .unwrap_or_else(|e| panic!("{}", e.message))
+                .1,
+            project.path
+        );
+        let part: Part = serde_json::from_value(json!({"type":"tool_call","id":"write","title":"Write","kind":"edit","status":"completed","_meta":{"claudeCode":{"toolName":"Write"}},"raw_input":{"file_path":"report.md"}})).unwrap();
+        ctx.store
+            .insert_message(&task.id, "assistant", Some("claude"), &[part], "done")
+            .unwrap();
+        let history = handle(&ctx, "chat.history", json!({"task_id":task.id}))
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(history[0]["parts"][1]["kind"], "file.output");
+        assert_eq!(ctx.store.list_messages(&task.id).unwrap()[0].parts.len(), 1);
+    }
 }

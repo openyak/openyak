@@ -17,6 +17,7 @@ npm run dev          # builds core, starts Electron with hot reload
 
 ```bash
 npm run check        # core tests + app tests + TypeScript + ESLint
+cargo clippy --all-targets --manifest-path core/Cargo.toml -- -D warnings
 npm run build        # production core and Electron build
 ```
 
@@ -36,8 +37,7 @@ saved permission grants. Build first, then run the relevant acceptance scripts:
 ```bash
 node app/scripts/desktop-icons-acceptance.mjs
 node app/scripts/browser-host-acceptance.mjs
-node app/scripts/browser-gui-acceptance.mjs # opt-in: uses a real Codex session
-node app/scripts/readme-screenshots.mjs   # opt-in: real Codex, fictional demo data
+node app/scripts/team-gui-smoke.mjs
 ```
 
 Live-agent scripts use your existing login and may consume provider usage. Inspect

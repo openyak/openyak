@@ -394,6 +394,17 @@ impl Connection {
                     self.store_event("runtime.part", p);
                 }
             }
+            "runtime.output" => {
+                let mut guard = self.live.lock().unwrap();
+                let Some(live) = guard.as_mut() else { return };
+                let key = p["key"].as_str().unwrap_or_default();
+                if let Some(index) = live.tools.get(key).copied() {
+                    live.append_output(index, p["delta"].as_str().unwrap_or_default());
+                    // Nothing on screen follows a running log. The completed
+                    // part carries the result, so only keep this for recovery.
+                    live.persist_soon(&self.ctx.store);
+                }
+            }
             "runtime.event" => {
                 let kind = p["type"].as_str().unwrap_or("provider.unknown");
                 // A private reply preview is transient. Never append partial

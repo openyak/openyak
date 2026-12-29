@@ -1,18 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JsonRpcProcess } from '../src/main/runtime/json-rpc.ts'
-import { CodexDriver } from '../src/main/runtime/codex.ts'
+import { clipOutput, CodexDriver } from '../src/main/runtime/codex.ts'
 import { ClaudeDriver } from '../src/main/runtime/claude.ts'
-import { childAgents } from '../src/renderer/src/runtimePresentation.ts'
 import { questionForm, type RuntimeSink } from '../src/main/runtime/protocol.ts'
 import type { Part } from '../src/shared/protocol.ts'
 
 function harness() {
   const parts = new Map<string, Part>(),
     events: { type: string; data: unknown }[] = [],
+    outputs: [string, string][] = [],
     requests: unknown[] = []
   const sink: RuntimeSink = {
     part: (k, p) => parts.set(k, p),
+    output: (k, delta) => outputs.push([k, delta]),
     event: (type, data) => events.push({ type, data }),
     config: () => {},
     request: async (m, p) => {
@@ -24,8 +25,18 @@ function harness() {
       }
     },
   }
-  return { parts, events, requests, sink }
+  return { parts, events, outputs, requests, sink }
 }
+/** The final state of every distinct child in the event stream. */
+function childAgents(events: { type: string; data: unknown }[]) {
+  const children = new Map<unknown, { id?: unknown; status?: unknown }>()
+  for (const { type, data } of events) {
+    const child = data as { id?: unknown; status?: unknown }
+    if (type === 'agent.updated') children.set(child.id, { ...children.get(child.id), ...child })
+  }
+  return [...children.values()]
+}
+
 test('full duplex RPC dispatches server requests even when their IDs collide with client requests', async () => {
   const received: unknown[] = []
   const source = `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',line=>{const m=JSON.parse(line);if(m.method){console.log(JSON.stringify({id:m.id,method:'approval',params:{}}));console.log(JSON.stringify({method:'progress',params:{}}));console.log(JSON.stringify({id:m.id,result:{ok:true}}))}})`
@@ -41,6 +52,46 @@ test('full duplex RPC dispatches server requests even when their IDs collide wit
   } finally {
     rpc.close()
   }
+})
+test('a long command log is forwarded once, not again with every line', async () => {
+  const h = harness(), driver = new CodexDriver(h.sink)
+  let sent = 0
+  const part = h.sink.part
+  h.sink.part = (key, value) => { sent += JSON.stringify(value).length; part(key, value) }
+  const receive = (driver as unknown as { receive: (m: unknown) => void }).receive.bind(driver)
+  const item = { id: 'c', type: 'commandExecution', command: 'npm run build' }
+  receive({ method: 'item/started', params: { item } })
+  for (const id of ['c', 'c', 'other']) {
+    for (let i = 0; i < 500; i++)
+      receive({ method: 'item/commandExecution/outputDelta', params: { itemId: id, delta: `${i} compiled\n` } })
+    await new Promise(resolve => setTimeout(resolve, 60))
+  }
+  const text = Array.from({ length: 500 }, (_, i) => `${i} compiled\n`).join('')
+  assert.deepEqual(h.outputs, [['c', text], ['c', text]])
+  assert.ok(sent < 500, String(sent))
+  receive({ method: 'item/completed', params: { item: { ...item, status: 'completed', aggregatedOutput: 'all done' } } })
+  const done = h.parts.get('c')
+  assert.ok(done?.type === 'tool_call' && done.output === 'all done')
+  assert.equal(JSON.stringify(done).split('all done').length, 2)
+  assert.equal(h.events.filter(e => e.type === 'provider.raw').length, 2)
+})
+test('streamed text is coalesced and complete before the turn ends', async () => {
+  const h = harness(), driver = new CodexDriver(h.sink)
+  let updates = 0
+  const part = h.sink.part
+  h.sink.part = (key, value) => { updates++; part(key, value) }
+  const receive = (driver as unknown as { receive: (m: unknown) => void }).receive.bind(driver)
+  for (let i = 0; i < 1000; i++) receive({ method: 'item/agentMessage/delta', params: { itemId: 'a', delta: 'x' } })
+  assert.equal(updates, 1)
+  receive({ method: 'turn/completed', params: { turn: { status: 'completed' } } })
+  assert.equal(updates, 2)
+  const done = h.parts.get('a')
+  assert.equal(done?.type === 'text' && done.text.length, 1000)
+})
+test('a very long result keeps its start and its end', () => {
+  assert.equal(clipOutput('short'), 'short')
+  const text = clipOutput('START' + 'x'.repeat(500_000) + 'END')
+  assert.ok(text.length < 201_000 && text.startsWith('START') && text.endsWith('END'))
 })
 test('Codex reconciles streaming text with authoritative completion and preserves phase', () => {
   const h = harness(),
@@ -76,7 +127,7 @@ test('Codex reconciles streaming text with authoritative completion and preserve
     message_id: 'a',
     _meta: { codex: { phase: 'final_answer' } },
   })
-  assert.equal(h.events.filter((e) => e.type === 'provider.raw').length, 3)
+  assert.equal(h.events.filter((e) => e.type === 'provider.raw').length, 2)
   receive({
     method: 'item/completed',
     params: { item: { id: 'new', type: 'futureProviderItem', value: 42 } },
@@ -111,9 +162,7 @@ test('Codex collaboration counts actual child threads, not the spawn/wait tool c
       },
     },
   })
-  const children = childAgents(
-    h.events.map((e) => ({ type: 'event', kind: e.type, data: e.data })),
-  )
+  const children = childAgents(h.events)
   assert.equal(children.length, 1)
   assert.equal(children[0].id, 'child')
   assert.equal(children[0].status, 'completed')
@@ -224,9 +273,7 @@ test('Claude background shell tasks are not counted as child Agents', async () =
   }
   await d.consume()
   assert.ok(h.events.some((e) => e.type === 'task.updated'))
-  const children = childAgents(
-    h.events.map((e) => ({ type: 'event', kind: e.type, data: e.data })),
-  )
+  const children = childAgents(h.events)
   assert.equal(children.length, 1)
   assert.equal(children[0].id, 'tool')
   assert.equal(children[0].status, 'completed')
@@ -286,39 +333,4 @@ test('questions preserve provider IDs, choices, descriptions and multi-select co
   assert.deepEqual(form.requestedSchema.required, ['q', 'Languages'])
   assert.match(form.requestedSchema.properties.q.description, /A: First/)
   assert.equal(form.requestedSchema.properties.Languages.type, 'array')
-})
-test('subagent status updates preserve history and never create duplicate cards', () => {
-  const agents = childAgents([
-    {
-      type: 'event',
-      kind: 'agent.updated',
-      data: {
-        id: 'child',
-        name: 'Research',
-        parentId: 'root',
-        status: 'running',
-        activity: { text: 'a' },
-      },
-    },
-    {
-      type: 'event',
-      kind: 'agent.updated',
-      data: { id: 'child', status: 'completed' },
-    },
-    {
-      type: 'event',
-      kind: 'other',
-      data: { id: 'invented', status: 'running' },
-    },
-  ])
-  assert.deepEqual(agents, [
-    {
-      id: 'child',
-      name: 'Research',
-      parentId: 'root',
-      status: 'completed',
-      model: undefined,
-      activities: [{ text: 'a' }],
-    },
-  ])
 })

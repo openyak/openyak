@@ -4,12 +4,15 @@ import type { Agent, AgentId, ElicitationResponse, Project } from '../../../shar
 import type { Bot, Goal, TeamAttempt, TeamEngine, TeamMessage, TeamSchedule, TeamSnapshot, WorkActivity, WorkItem } from '../../../shared/team'
 import type { PendingElicitation, PendingPermission } from '../App'
 
+/** The first line of the objective is enough to name a goal. */
+export type GoalSummary = Pick<Goal, 'id' | 'title' | 'objective' | 'status' | 'priority' | 'updated_at'>
+
 export interface PortfolioProject {
   ringing?: boolean
   project_id: string
   name: string
-  bots: Bot[]
-  goals: Goal[]
+  bots: Pick<Bot, 'id' | 'archived'>[]
+  goals: GoalSummary[]
   pending: number
 }
 
@@ -27,7 +30,7 @@ export interface WorkspaceProps extends RuntimeRequests {
   portfolio: PortfolioProject[]
   agents: Agent[]
   defaultProvider: AgentId
-  notice: string | null
+  notice: ReactNode
   onClearError?: () => void
   onProject: (projectId: string) => void
   onCreated: (project: Project) => void
@@ -158,7 +161,7 @@ export function scheduleTime({ kind, next_at, time, weekdays = [], every_minutes
 
 // Auto-generated titles can carry the beginning of a multi-paragraph brief.
 // Keep the full brief in goal details and user-supplied titles intact.
-export function goalHeading(goal: Goal) {
+export function goalHeading(goal: Pick<Goal, 'title' | 'objective'>) {
   const firstLine = goal.objective.split(/\r?\n/, 1)[0]
   if (goal.title !== Array.from(firstLine).slice(0, 80).join('')) return goal.title
   if (goal.title.length <= 32) return goal.title
@@ -168,7 +171,7 @@ export function goalHeading(goal: Goal) {
   return chars.length > 40 ? chars.slice(0, 39).join('') + '…' : goal.title
 }
 
-export function openGoal(goal: Goal) {
+export function openGoal(goal: Pick<Goal, 'status'>) {
   return goal.status !== 'delivered' && goal.status !== 'cancelled'
 }
 
@@ -177,7 +180,7 @@ export function pendingCount(data: TeamSnapshot) {
     data.proposals.filter((p) => p.status === 'pending').length
 }
 
-export function sortGoals(goals: Goal[]) {
+export function sortGoals<T extends GoalSummary>(goals: T[]) {
   return [...goals].sort(
     (a, b) =>
       Number(openGoal(b)) - Number(openGoal(a)) ||

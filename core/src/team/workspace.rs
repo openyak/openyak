@@ -1,35 +1,120 @@
 use super::*;
 use std::{fs, process::Command};
 
+/// Which files belong in a copy. Everything left out is reported to the caller,
+/// so a delivery can never lose a file without saying so.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Filter {
+    /// A user's folder. Skip compiled output next to a build manifest.
+    Source,
+    /// A delivery. `dist/` and `build/` are often the result itself.
+    Delivery,
+    /// Rules used before deliveries recorded a format. Only for checking the
+    /// digest of an existing delivery that has no frozen archive.
+    Legacy,
+}
+
+/// Hidden files that are part of a project rather than private or tool state.
+const PROJECT_DOTFILES: &[&str] = &[
+    ".github",
+    ".gitignore",
+    ".gitattributes",
+    ".gitkeep",
+    ".editorconfig",
+    ".nojekyll",
+    ".htaccess",
+    ".well-known",
+    ".dockerignore",
+    ".npmignore",
+    ".nvmrc",
+    ".node-version",
+    ".python-version",
+    ".ruby-version",
+    ".tool-versions",
+    ".browserslistrc",
+    ".env.example",
+    ".env.sample",
+    ".env.template",
+];
+const TOOL_CONFIG: &[&str] = &[".eslintrc", ".prettierrc", ".stylelintrc", ".babelrc"];
+
+fn private(name: &str) -> bool {
+    name.starts_with("bot-access-")
+        || name.starts_with("openyak.db")
+        || name == "openyak.before-teams.db"
+        || matches!(name, "session_token.json" | "credentials.json")
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+}
+
+fn has_any(dir: &Path, names: &[&str]) -> bool {
+    names.iter().any(|name| dir.join(name).is_file())
+}
+
+/// Installed packages and caches can always be recreated.
+fn disposable(parent: &Path, name: &str, filter: Filter) -> bool {
+    match name {
+        "node_modules" | "__pycache__" => true,
+        "target" => {
+            filter == Filter::Legacy || has_any(parent, &["Cargo.toml", "pom.xml", "build.sbt"])
+        }
+        "dist" | "build" => match filter {
+            Filter::Legacy => true,
+            Filter::Delivery => false,
+            Filter::Source => has_any(
+                parent,
+                &[
+                    "package.json",
+                    "pyproject.toml",
+                    "setup.py",
+                    "CMakeLists.txt",
+                    "build.gradle",
+                    "build.gradle.kts",
+                    "Makefile",
+                    "pubspec.yaml",
+                ],
+            ),
+        },
+        _ => false,
+    }
+}
+
+fn hidden(name: &str, filter: Filter) -> bool {
+    name.starts_with('.')
+        && (filter == Filter::Legacy
+            || !(PROJECT_DOTFILES.contains(&name)
+                || TOOL_CONFIG.iter().any(|prefix| name.starts_with(prefix))))
+}
+
+pub(super) enum Entry {
+    Dir,
+    File,
+    /// Private, hidden or linked. Never copied.
+    Withheld,
+}
+
 // The checkout is an interference boundary. Runtime permission/sandbox policies
 // are still required, even for a detached worktree.
 pub(super) fn walk(
     from: &Path,
+    filter: Filter,
     remaining: &mut (u64, usize),
-    visit: &mut impl FnMut(&Path, bool) -> Result<()>,
+    visit: &mut impl FnMut(&Path, Entry) -> Result<()>,
 ) -> Result<()> {
     for entry in fs::read_dir(from)? {
         let e = entry?;
         let name = e.file_name();
         let kind = e.file_type()?;
         let n = name.to_string_lossy();
-        if n.starts_with('.')
-            || n.starts_with("bot-access-")
-            || n.starts_with("openyak.db")
-            || n == "openyak.before-teams.db"
-            || matches!(
-                n.as_ref(),
-                "node_modules"
-                    | "target"
-                    | "dist"
-                    | "build"
-                    | "__pycache__"
-                    | "session_token.json"
-                    | "credentials.json"
-            )
-            || n.ends_with(".pem")
-            || n.ends_with(".key")
-        {
+        if (kind.is_dir() || filter == Filter::Legacy) && disposable(from, &n, filter) {
+            continue;
+        }
+        // Finder metadata and Git's own data are never part of the work.
+        if matches!(n.as_ref(), ".DS_Store" | ".git") {
+            continue;
+        }
+        if private(&n) || hidden(&n, filter) || !(kind.is_dir() || kind.is_file()) {
+            visit(&e.path(), Entry::Withheld)?;
             continue;
         }
         ensure!(
@@ -41,14 +126,14 @@ pub(super) fn walk(
         );
         remaining.1 -= 1;
         if kind.is_dir() {
-            visit(&e.path(), true)?;
-            walk(&e.path(), remaining, visit)?;
-        } else if kind.is_file() {
+            visit(&e.path(), Entry::Dir)?;
+            walk(&e.path(), filter, remaining, visit)?;
+        } else {
             remaining.0 = remaining.0.checked_sub(e.metadata()?.len()).context(tr(
                 "This version exceeds 256 MB. Reduce the project size.",
                 "版本文件超过 256 MB，请精简项目文件",
             ))?;
-            visit(&e.path(), false)?;
+            visit(&e.path(), Entry::File)?;
         }
     }
     Ok(())
@@ -76,18 +161,22 @@ pub(super) fn ensure_dir(dir: &Path) -> Result<()> {
 pub(super) fn copy_dir<T>(
     from: &Path,
     temp: &Path,
+    filter: Filter,
     publish: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T> {
     fs::create_dir(temp)?;
     let result = walk(
         from,
+        filter,
         &mut (256 * 1024 * 1024, 20_000),
-        &mut |src, is_dir| {
+        &mut |src, entry| {
             let dest = temp.join(src.strip_prefix(from)?);
-            if is_dir {
-                fs::create_dir(dest)?;
-            } else {
-                fs::copy(src, dest)?;
+            match entry {
+                Entry::Dir => fs::create_dir(dest)?,
+                Entry::File => {
+                    fs::copy(src, dest)?;
+                }
+                Entry::Withheld => {}
             }
             Ok(())
         },
@@ -186,7 +275,9 @@ pub(super) fn prepare(
         );
     } else {
         let temp = parent.join(format!(".preparing-{}", new_id()));
-        copy_dir(&src, &temp, |dir| Ok(fs::rename(dir, &output)?))?;
+        copy_dir(&src, &temp, Filter::Source, |dir| {
+            Ok(fs::rename(dir, &output)?)
+        })?;
     }
     Ok(output.to_string_lossy().into_owned())
 }

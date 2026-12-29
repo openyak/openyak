@@ -27,13 +27,12 @@ pub fn from_tool(part: &Part) -> Option<Part> {
     {
         if let Some(changes) = output["changes"].as_array() {
             for change in changes {
-                match change["kind"]["type"].as_str() {
-                    Some("add" | "update") => paths.push(
+                if let Some("add" | "update") = change["kind"]["type"].as_str() {
+                    paths.push(
                         change["kind"]["movePath"]
                             .as_str()
                             .or(change["path"].as_str()),
-                    ),
-                    _ => {}
+                    );
                 }
             }
         }

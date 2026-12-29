@@ -10,6 +10,16 @@ discard older sequences. Reuse the same client ID to retry an identical
 `dialog.send` or `goal.create` request. `team.portfolio` provides the project list
 and pending decision counts. `team.diagnostics` requires the owning project ID.
 
+The snapshot holds the recent part of each chat. `archived` counts the older
+messages per Bot. `team.history {project_id, bot_id, before?}` returns
+`{messages, proposals, before}`, oldest first. Pass `before` back for the next page
+until it is null. When a goal has `history_archived`, read its runs and events with
+`team.goal_history {project_id, goal_id}`.
+
+After changing a field or a status, run
+`UPDATE_CONTRACT=1 cargo test --manifest-path core/Cargo.toml contract` and the App
+tests. They compare Core with the TypeScript contract.
+
 On first entry, the desktop calls `team.bootstrap` with `project_id` unless the
 owner chose manual setup. An enabled project with Codex and no past or present
 members receives two Bots and one local greeting. Repeating the call returns

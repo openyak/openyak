@@ -313,7 +313,8 @@ export class ClaudeDriver implements NativeDriver {
       for await (const value of this.sdk!) {
         const m = object(value),
           parent = string(m.parent_tool_use_id)
-        this.sink.event('provider.raw', m, string(m.session_id))
+        // The finished message repeats everything its stream events carried.
+        if (m.type !== 'stream_event') this.sink.event('provider.raw', m, string(m.session_id))
         if (parent) {
           this.sink.event('agent.updated', {
             id: parent,

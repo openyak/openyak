@@ -1,10 +1,11 @@
 import { app, Menu, nativeImage, Tray } from 'electron'
 import { readFileSync } from 'node:fs'
 import appIconPath from './assets/macos-icon-1024.png?asset'
+import { t } from './locale'
 import trayIconPath from './assets/tray-template@2x.png?asset'
 
 /** Brand assets are bundled by electron-vite, including in development. */
-export function createDesktopShell(showWindow: () => void) {
+export function createDesktopShell(showWindow: () => void, showLogs: () => void) {
   const icon = nativeImage.createFromPath(appIconPath)
   if (icon.isEmpty()) throw new Error('OpenYak application icon is missing')
   if (process.platform === 'darwin') app.dock?.setIcon(icon)
@@ -25,13 +26,23 @@ export function createDesktopShell(showWindow: () => void) {
 
   const tray = new Tray(trayImage)
   tray.setToolTip('OpenYak')
-  const menu = Menu.buildFromTemplate([
-    { label: 'Open OpenYak', click: showWindow },
+  const buildMenu = () => Menu.buildFromTemplate([
+    { label: t('Open OpenYak', '打开 OpenYak'), click: showWindow },
+    { label: t('Show Logs', '查看日志'), click: showLogs },
     { type: 'separator' },
-    { label: 'Quit OpenYak', click: () => app.quit() },
+    { label: t('Quit OpenYak', '退出 OpenYak'), click: () => app.quit() },
   ])
-  tray.setContextMenu(menu)
   // Like v1, clicking the menu bar icon also brings the app forward.
   tray.on('click', showWindow)
-  return { icon, tray, trayImage, menu, dispose: () => tray.destroy() }
+  const shell = {
+    icon, tray, trayImage, menu: buildMenu(),
+    /** Follow a language change. */
+    translate() {
+      shell.menu = buildMenu()
+      tray.setContextMenu(shell.menu)
+    },
+    dispose: () => tray.destroy(),
+  }
+  shell.translate()
+  return shell
 }

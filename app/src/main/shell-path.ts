@@ -1,0 +1,17 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+
+/** PATH as the user's login shell sees it. An app opened from Finder gets a bare
+ * one. Startup files can print banners, so read only what is between markers. */
+export function shellPath(shell = process.env.SHELL || '/bin/zsh', timeout = 5000): Promise<string | null> {
+  if (process.platform === 'win32') return Promise.resolve(null)
+  const mark = randomUUID()
+  return new Promise(resolve => {
+    const child = execFile(shell, ['-ilc', `printf '%s%s%s' '${mark}' "$PATH" '${mark}'`],
+      { encoding: 'utf8', timeout, maxBuffer: 1024 * 1024 },
+      (_error, stdout) => resolve(stdout.split(mark)[1]?.trim() || null))
+    // An interactive shell must not wait for input.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end()
+  })
+}

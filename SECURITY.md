@@ -22,13 +22,21 @@ Please include:
 
 ## How OpenYak Handles Your Data
 
-OpenYak is designed as a local-first desktop agent:
+This section describes OpenYak 2. Version 1 is on the `legacy/v1` branch.
 
-- **No OpenYak account is required.** The app does not depend on an OpenYak login, billing profile, recharge flow, or hosted workspace backend.
-- **Files, conversations, memory, generated artifacts, and workflow state** are stored on your device.
-- **Local model usage** through Ollama, Rapid-MLX, or another local endpoint keeps model requests on your machine.
-- **Cloud model usage** is optional and sends prompt context directly from your desktop to the model provider you configured. OpenYak does not proxy, log, or store these requests.
-- **No telemetry, no analytics, no tracking.** OpenYak does not collect usage data.
+- **No OpenYak account and no telemetry.** OpenYak has no server that receives your
+  projects, messages or usage. Logs and crash dumps stay on your Mac.
+- **Projects, chats and deliveries** are stored in the app's profile folder. They are
+  not encrypted by OpenYak.
+- **The model provider receives what a Bot works with.** Prompts, files that a Bot
+  reads and call audio go to the provider through the bundled Codex CLI and your own
+  sign-in. The provider's terms and retention rules apply.
+- **Sign-in data** stays with the Codex CLI. OpenYak does not store provider keys.
+- **Bots work on a copy** of a linked folder. OpenYak has no sandbox of its own. It
+  relies on the runtime's restrictions, the permission you give each Bot and your
+  approval of individual requests.
+- **Local CLI access** is off until you turn it on. It listens only on this computer
+  and needs the key in the private access file.
 
 ## Supported Versions
 
@@ -46,9 +54,10 @@ The following are in scope for security reports:
 
 - Local file access vulnerabilities (unauthorized read/write)
 - Data leakage to unintended third parties
-- Code execution vulnerabilities in tool/bash execution
-- MCP connector security issues
-- Authentication/authorization bypass in remote access feature
+- A Bot acting without a required permission or approval
+- One project or Bot reading another's private chats or files
+- Web content or a delivered file running code in the app
+- Bypass of the local CLI access key or of the shared browser's authorization
 
 Out of scope:
 

@@ -71,17 +71,16 @@ export class HostRequests {
 
   cancel(key: string) { this.pending.delete(key) }
   detach() { this.ready.clear() }
+  /** The runtime that asked is gone. The open window can still take new questions. */
+  forget() { this.pending.clear() }
   dispose() { this.detach(); this.pending.clear() }
 }
 
 // Only desktop-facing RPCs belong here. Worker actions and approval responses
 // must arrive on their bound channels and never through this general bridge.
 const rendererMethods = new Set([
-  'agent.list', 'agent.connect', 'agent.disconnect', 'agent.set_config',
-  'project.list', 'project.create', 'project.rename', 'project.update', 'project.delete', 'project.managed',
-  'task.list', 'task.create', 'task.context', 'task.rename', 'task.delete', 'runtime.events',
-  'chat.history', 'chat.events', 'chat.send', 'chat.edit', 'chat.retry', 'chat.cancel',
-  'team.call', 'team.start', 'team.snapshot', 'team.portfolio', 'team.bootstrap', 'team.brief', 'team.configure', 'team.template', 'team.diagnostics',
+  'agent.list', 'project.list', 'project.create', 'project.rename', 'project.update', 'project.delete', 'project.managed',
+  'team.call', 'team.start', 'team.snapshot', 'team.portfolio', 'team.history', 'team.goal_history', 'team.bootstrap', 'team.brief', 'team.configure', 'team.template', 'team.diagnostics',
   'bot.create', 'bot.update', 'bot.archive', 'bot.restore', 'dialog.send', 'decision.resolve', 'proposal.resolve', 'attempt.cancel',
   'goal.create', 'goal.pause', 'goal.resume', 'goal.cancel', 'goal.retry', 'goal.update',
   'schedule.create', 'schedule.update', 'schedule.delete',

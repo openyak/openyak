@@ -16,15 +16,19 @@ interface JsonRpcMessage {
 interface Pending {
   resolve: (value: unknown) => void
   reject: (err: Error) => void
+  timer: NodeJS.Timeout
 }
 
+// Generous: removing a project can delete several large working copies.
+const requestTimeout = 120_000
+
 export class CoreError extends Error {
-  constructor(
-    public readonly code: number,
-    message: string,
-    public readonly data?: unknown,
-  ) {
+  readonly code: number
+  readonly data?: unknown
+  constructor(code: number, message: string, data?: unknown) {
     super(message)
+    this.code = code
+    this.data = data
     this.name = 'CoreError'
   }
 }
@@ -39,28 +43,45 @@ export class CoreError extends Error {
  */
 export class CoreClient extends EventEmitter {
   private child: ChildProcess
+  /** The last thing Core said, for an exit that needs explaining. */
+  lastError = ''
   private nextId = 1
   private pending = new Map<JsonRpcId, Pending>()
   private exited = false
 
-  constructor(binary: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+  constructor(
+    binary: string,
+    args: string[],
+    env: NodeJS.ProcessEnv = process.env,
+    log: (text: string) => void = text => { process.stderr.write(`[core] ${text}`) },
+  ) {
     super()
     this.child = spawn(binary, args, { stdio: ['pipe', 'pipe', 'pipe'], env })
 
     this.child.stderr?.on('data', (chunk: Buffer) => {
-      process.stderr.write(`[core] ${chunk.toString()}`)
+      const text = chunk.toString()
+      const line = text.trim().split('\n').at(-1)
+      if (line) this.lastError = line.slice(0, 500)
+      log(text)
     })
 
     const lines = createInterface({ input: this.child.stdout! })
     lines.on('line', (line) => this.onLine(line))
 
     this.child.on('error', (err) => {
-      process.stderr.write(`[core] spawn error: ${err.message}\n`)
+      this.lastError = err.message
+      log(`spawn error: ${err.message}\n`)
     })
+    // A process that just died can still look writable. Its exit is reported
+    // by close. The broken pipe itself must not end the desktop app.
+    this.child.stdin?.on('error', () => {})
     this.child.on('close', (code, signal) => {
       this.exited = true
       const err = new Error(`core exited (code ${code}, signal ${signal})`)
-      for (const p of this.pending.values()) p.reject(err)
+      for (const p of this.pending.values()) {
+        clearTimeout(p.timer)
+        p.reject(err)
+      }
       this.pending.clear()
       this.emit('exit', code, signal)
     })
@@ -70,7 +91,12 @@ export class CoreClient extends EventEmitter {
     if (this.exited) return Promise.reject(new Error('core is not running'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`core did not answer ${method}`))
+      }, requestTimeout)
+      timer.unref()
+      this.pending.set(id, { resolve, reject, timer })
       this.write({ jsonrpc: '2.0', id, method, params })
     })
   }
@@ -116,6 +142,7 @@ export class CoreClient extends EventEmitter {
     const p = this.pending.get(msg.id)
     if (!p) return
     this.pending.delete(msg.id)
+    clearTimeout(p.timer)
     if (msg.error) p.reject(new CoreError(msg.error.code, msg.error.message, msg.error.data))
     else p.resolve(msg.result)
   }

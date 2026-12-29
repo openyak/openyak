@@ -286,7 +286,10 @@ export class BrowserHost {
   private origin = ''
   constructor(private emit: (state: BrowserState) => void, private frame: (frame: BrowserFrame) => void) {}
   async start() {
-    await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve))
+    await new Promise<void>((resolve, reject) => {
+      this.server.once('error', reject)
+      this.server.listen(0, '127.0.0.1', resolve)
+    })
     const address = this.server.address()
     if (!address || typeof address === 'string') throw new Error('Browser host failed to start')
     this.origin = `http://127.0.0.1:${address.port}`

@@ -8,7 +8,7 @@ import { IconArrowUp } from '../icons'
 import { HandPalmIcon } from '@phosphor-icons/react/dist/csr/HandPalm'
 import { WaveformIcon } from '@phosphor-icons/react/dist/csr/Waveform'
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots'
-import type { Bot, TeamCall } from '../../../shared/team'
+import type { Bot, TeamCall, TeamSnapshot } from '../../../shared/team'
 import type { ChatUpdate } from '../../../shared/protocol'
 import { localizedTable, t } from '../locale'
 import { Modal, Notice, Picker } from './common'
@@ -27,6 +27,7 @@ import {
   livePrompt,
 } from './liveRoom'
 import { useCallAudio } from './liveAudio'
+import { spokenTurns } from './spokenTurns'
 import { stamp, type Session } from './model'
 import './live.css'
 import './meetingForm.css'
@@ -364,6 +365,15 @@ function CallRoom({
   // Renew the isolated session when the audience changes. The new room
   // receives only the transcript shared by everyone currently present.
   const roomKey = JSON.stringify([call.id, handsFree, members.map((b) => [b.id, b.revision])])
+  const { report } = session
+  const [saveSpoken] = useState(() => spokenTurns(
+    (method, params) => window.openyak.request<TeamSnapshot>(method, params),
+    // Show the words, so they can still be copied or typed into the call.
+    (turn) => report(t(
+      `Not saved in the transcript: “${turn.text ?? turn.reply}”`,
+      `这段发言没有保存到会议记录：「${turn.text ?? turn.reply}」`,
+    )),
+  ))
   const audio = useCallAudio(
     call,
     roomKey,
@@ -404,20 +414,18 @@ function CallRoom({
           if (interrupted) clearFloor()
           // Queue this before a possible hangup, even when React is unmounting.
           // team.changed refreshes the workspace without locking its controls.
-          void window.openyak
-            .request('team.call', {
-              project_id: data.project_id,
-              op: 'voice',
-              call_id: call.id,
-              client_id,
-              bot_id: bot.id,
-              revision: bot.revision,
-              offset: call.lines.length,
-              text: question,
-              reply,
-              interrupted,
-            })
-            .catch(session.report)
+          void saveSpoken({
+            project_id: data.project_id,
+            op: 'voice',
+            call_id: call.id,
+            client_id,
+            bot_id: bot.id,
+            revision: bot.revision,
+            offset: call.lines.length,
+            text: question,
+            reply,
+            interrupted,
+          })
         },
       }
     },
@@ -471,19 +479,17 @@ function CallRoom({
           finish(reply, interrupted) {
             if (interrupted) clearFloor()
             if (!reply) return
-            void window.openyak
-              .request('team.call', {
-                project_id: data.project_id,
-                op: 'voice_reply',
-                call_id: call.id,
-                client_id: crypto.randomUUID(),
-                bot_id: peer.id,
-                revision: peer.revision,
-                offset: call.lines.length,
-                reply,
-                interrupted,
-              })
-              .catch(session.report)
+            void saveSpoken({
+              project_id: data.project_id,
+              op: 'voice_reply',
+              call_id: call.id,
+              client_id: crypto.randomUUID(),
+              bot_id: peer.id,
+              revision: peer.revision,
+              offset: call.lines.length,
+              reply,
+              interrupted,
+            })
           },
         })
       )

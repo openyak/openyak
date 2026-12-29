@@ -38,6 +38,8 @@ export interface TeamSettings {
   concurrency: number
   max_turns: number
   max_minutes: number
+  /** Thousands of new tokens per goal; 0 means no limit. */
+  max_ktokens: number
   max_rework: number
   max_depth: number
 }
@@ -78,7 +80,11 @@ export interface Goal {
   artifacts?: string[]
   artifact_hashes?: Record<string, string>
   delivery_hash?: string
+  /** Hidden, private or linked files left out of this delivery. */
+  omitted?: string[]
   reviewer_id: string | null
+  /** Runs and events were archived. Read them with team.goal_history. */
+  history_archived?: boolean
 }
 export interface WorkItem {
   id: string
@@ -144,7 +150,7 @@ export type TeamProposal = {
         schedule_id?: string | null
         bot_id?: string | null
         kind?: 'report' | 'goal' | 'reminder' | null
-        once_at?: string
+        once_at?: string | null
         instruction?: string | null
         time?: string | null
         weekdays?: number[] | null
@@ -206,7 +212,10 @@ export interface TeamSnapshot {
   engines: TeamEngine[]
   settings: TeamSettings
   bots: Bot[]
+  /** The recent part of each chat. team.history returns the rest. */
   messages: TeamMessage[]
+  /** Older messages per Bot. */
+  archived?: Record<string, number>
   goals: Goal[]
   work: WorkItem[]
   decisions: TeamDecision[]
@@ -216,9 +225,20 @@ export interface TeamSnapshot {
   schedules: TeamSchedule[]
   calls?: TeamCall[]
 }
+/** One page of older chat, oldest first. Pass `before` back for the next page. */
+export interface ChatHistory {
+  messages: TeamMessage[]
+  proposals: TeamProposal[]
+  before: number | null
+}
+export interface GoalHistory {
+  attempts: TeamAttempt[]
+  events: TeamEvent[]
+}
+// team.history {bot_id,before?} => ChatHistory. team.goal_history {goal_id} => GoalHistory.
 // team.start {name,text,client_id,predictions?} => Project with its first dialog queued atomically.
 // project.managed {name} => Project. team.snapshot {project_id} => TeamSnapshot.
-// team.portfolio {} => { project_id: string, name: string, bots: Bot[], goals: Goal[], pending: number }[]
+// team.portfolio {} => { project_id: string, name: string, bots: Bot[], goals: GoalSummary[], pending: number, ringing: boolean }[]
 // team.configure {settings: Partial<TeamSettings>}
 // team.bootstrap {} adds the two default contacts only when the project has never had a team.
 // team.brief {project_brief,revision} edits the shared project brief, including clearing it.

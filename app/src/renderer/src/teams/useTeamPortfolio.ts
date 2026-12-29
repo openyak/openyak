@@ -25,7 +25,7 @@ export function useTeamPortfolio(projects: Project[], report: (error: unknown) =
       }, 120)
     }
     const unsubscribe = window.openyak.onNotification((event) => {
-      if (event.method === 'team.changed') reload()
+      if (event.method === 'team.changed' || event.method === 'core.restarted') reload()
     })
     window.addEventListener('focus', reload)
     reload()

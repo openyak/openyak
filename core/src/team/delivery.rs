@@ -3,6 +3,10 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io};
+use workspace::{Entry, Filter};
+
+/// Deliveries before this had build output and project dotfiles left out.
+const FORMAT: u8 = 1;
 
 // digest_tree hashes the empty byte stream for a delivery with no files.
 const EMPTY_TREE: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -64,17 +68,20 @@ impl Team {
 pub(super) struct Manifest {
     pub hash: String,
     pub files: BTreeMap<String, String>,
+    /// Private, hidden or linked entries that were left out.
+    pub omitted: Vec<String>,
 }
 
-fn digest_tree(dir: &Path) -> Result<Manifest> {
+fn digest_tree(dir: &Path, filter: Filter) -> Result<Manifest> {
     let mut files = BTreeMap::new();
     workspace::walk(
         dir,
+        filter,
         // Limits are enforced when copying. An imported Git checkout may be
         // larger and is hashed in-place without allocating a second checkout.
         &mut (u64::MAX, usize::MAX),
-        &mut |path, is_dir| {
-            if is_dir {
+        &mut |path, entry| {
+            if !matches!(entry, Entry::File) {
                 return Ok(());
             }
             let rel = path.strip_prefix(dir)?.to_str().context(tr(
@@ -99,7 +106,63 @@ fn digest_tree(dir: &Path) -> Result<Manifest> {
     Ok(Manifest {
         hash: format!("{:x}", tree.finalize()),
         files,
+        omitted: vec![],
     })
+}
+
+fn omitted(dir: &Path) -> Result<Vec<String>> {
+    let mut names = vec![];
+    workspace::walk(
+        dir,
+        Filter::Delivery,
+        &mut (u64::MAX, usize::MAX),
+        &mut |path, entry| {
+            if matches!(entry, Entry::Withheld) {
+                let rel = path.strip_prefix(dir)?.to_string_lossy();
+                names.push(rel.replace(std::path::MAIN_SEPARATOR, "/"));
+            }
+            Ok(())
+        },
+    )?;
+    names.sort_unstable();
+    Ok(names)
+}
+
+/// The Bot can still fix a submission while its turn is open. Refuse one that
+/// cites a file which would not reach the owner. Runs outside the store lock.
+pub(super) fn check_evidence(root: &Path, team: &Team, a: &Attempt, value: &Value) -> Result<()> {
+    if !team.managed || !matches!(value["action"].as_str(), Some("deliver" | "submit")) {
+        return Ok(());
+    }
+    let Some(w) = a.work_id.as_deref().and_then(|id| team.item(id).ok()) else {
+        return Ok(());
+    };
+    let dir = workspace_dir(
+        &root.canonicalize()?,
+        &team.project_id,
+        team.goal(&w.goal_id)?,
+    )?;
+    let withheld = omitted(&dir)?;
+    let cited = value["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find_map(|item| {
+            // Match whole paths so ".env" does not flag ".env.example".
+            item.split(|c: char| {
+                c.is_whitespace() || "`'\"()[]<>,;:，。；：、（）「」“”".contains(c)
+            })
+            .map(|word| word.trim_start_matches("./").trim_end_matches(['.', '/']))
+            .find(|word| withheld.iter().any(|name| name == word))
+        });
+    if let Some(name) = cited {
+        bail!(localized!(
+            "“{name}” would not be delivered. Hidden, private and linked files are left out. Save the result under an ordinary file name, or remove it from evidence if it is not part of the result.",
+            "“{name}”不会进入交付。隐藏文件、私密文件和链接会被排除。请用普通文件名保存成果，若它不属于成果，请从 evidence 中移除。"
+        ));
+    }
+    Ok(())
 }
 
 fn workspace_dir(root: &Path, project: &str, goal: &Goal) -> Result<PathBuf> {
@@ -142,13 +205,15 @@ pub(super) fn capture(
         let versions = version_dir(&root, &team.project_id, &g.id);
         workspace::ensure_dir(&versions)?;
         let temp = versions.join(format!(".pending-{}", new_id()));
-        workspace::copy_dir(&dir, &temp, |prepared| {
-            let m = digest_tree(prepared)?;
+        workspace::copy_dir(&dir, &temp, Filter::Delivery, |prepared| {
+            let mut m = digest_tree(prepared, Filter::Delivery)?;
+            m.omitted = omitted(&dir)?;
             verify_review(w, review, &m)?;
             let target = versions.join(&m.hash);
             if target.exists() {
                 ensure!(
-                    target.canonicalize()? == target && digest_tree(&target)?.hash == m.hash,
+                    target.canonicalize()? == target
+                        && digest_tree(&target, Filter::Delivery)?.hash == m.hash,
                     tr(
                         "This saved version has changed and cannot be overwritten.",
                         "已保存的交付版本发生变动，不能覆盖"
@@ -163,7 +228,7 @@ pub(super) fn capture(
     } else {
         // Imported projects keep their original checkout semantics. Only an
         // explicit continuation may copy from a verified delivered workspace.
-        let m = digest_tree(&dir)?;
+        let m = digest_tree(&dir, Filter::Delivery)?;
         verify_review(w, review, &m)?;
         m
     };
@@ -204,6 +269,8 @@ pub(super) fn record(t: &mut Team, a: &Attempt, manifest: Manifest) -> Result<()
         return Ok(());
     }
     g.delivery_hash = manifest.hash;
+    g.delivery_format = FORMAT;
+    g.omitted = manifest.omitted.into_iter().take(32).collect();
     if g.read_only {
         return Ok(());
     }
@@ -242,10 +309,15 @@ pub(super) fn inherit(root: &Path, project: &str, base: &Goal, output: &Path) ->
         workspace_dir(root, project, base)?
     };
     let temp = output.with_file_name(format!(".preparing-{}", new_id()));
-    workspace::copy_dir(&from, &temp, |prepared| {
+    let filter = if base.delivery_format == 0 {
+        Filter::Legacy
+    } else {
+        Filter::Delivery
+    };
+    workspace::copy_dir(&from, &temp, filter, |prepared| {
         if !base.delivery_hash.is_empty() {
             ensure!(
-                digest_tree(prepared)?.hash == base.delivery_hash,
+                digest_tree(prepared, filter)?.hash == base.delivery_hash,
                 tr("The original files no longer match the delivery. Restore them or choose the project folder as the starting point.", "上一版内容与交付记录不匹配。请恢复原版或明确选择从项目目录开始。")
             );
         }

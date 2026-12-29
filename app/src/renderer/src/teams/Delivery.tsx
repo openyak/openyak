@@ -141,6 +141,15 @@ export function Delivery({ session, goal, onContinue }: Props & { onContinue?: (
           )}
         </div>
       )}
+      {!!goal.omitted?.length && (
+        <details className="tm-details">
+          <summary>{t(`${goal.omitted.length} ${goal.omitted.length === 1 ? 'file' : 'files'} not included`, `${goal.omitted.length} 个文件未包含`)}</summary>
+          <p className="tm-sub">
+            {t('Hidden files, private files and links stay in the working copy: ', '隐藏文件、私密文件和链接只保留在工作副本中：')}
+            {goal.omitted.join(t(', ', '、'))}
+          </p>
+        </details>
+      )}
       <Origin session={session} goal={goal} />
     </section>
   )

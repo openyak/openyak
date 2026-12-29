@@ -26,7 +26,17 @@ The [packager](../app/scripts/package-mac.mjs) writes these files under `app/rel
 | `OpenYak-<version>-mac-arm64.zip` | Extract the same app bundle. |
 | `SHA256SUMS` | Check the DMG and ZIP against their build-time hashes. |
 
-The build verifies the local signature and disk image. The [smoke test](../app/scripts/packaged-mac-smoke.mjs) copies the app outside the checkout, starts it with isolated OpenYak and Codex profiles, and checks the bundled CLI and Rust core. It creates a project in English, checks that Maya and Alex join automatically, sends the lead a message, checks a team call, and switches the interface to Simplified Chinese. After a restart it verifies the language, project, team, and reply.
+### Sign and notarize for distribution
+
+By default the packager uses an ad hoc signature, which only suits the Mac that built the app. To distribute a build, use a Developer ID Application certificate and [`asc`](https://github.com/rudrankriyam/App-Store-Connect-CLI) with an App Store Connect API key in the keychain (`asc auth status`).
+
+```sh
+OPENYAK_SIGN_IDENTITY="Developer ID Application: <name> (<team>)" npm run package:mac -- --notarize
+```
+
+This signs OpenYak with the hardened runtime and keeps OpenAI's signature on the Codex files. It sends the app and then the disk image to Apple, waits for each result, attaches the tickets and checks both with Gatekeeper. The [entitlements](../app/scripts/entitlements.plist) allow JIT compilation and the microphone. CI builds stay ad hoc signed because the repository stores no certificate.
+
+The build verifies the signature and disk image. The [smoke test](../app/scripts/packaged-mac-smoke.mjs) copies the app outside the checkout, starts it with isolated OpenYak and Codex profiles, and checks the bundled CLI and Rust core. It creates a project in English, checks that Maya and Alex join automatically, sends the lead a message, checks a team call, and switches the interface to Simplified Chinese. After a restart it verifies the language, project, team, and reply.
 
 The test uses the bundled Codex CLI with a local model fixture. Live sign-in, provider availability, and model quality are outside its scope.
 

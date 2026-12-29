@@ -1,6 +1,6 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import type {
-  CoreExit,
+  CoreState,
   ElicitationRequest,
   ElicitationResponse,
   Notification,
@@ -95,46 +95,26 @@ const api: OpenYakApi = {
     return () => ipcRenderer.off('core:elicitation-request', listener)
   },
 
-  onCoreExited(cb) {
-    const listener = (_e: Electron.IpcRendererEvent, exit: CoreExit) => cb(exit)
-    ipcRenderer.on('core:exited', listener)
-    return () => ipcRenderer.off('core:exited', listener)
+  coreState: () => ipcRenderer.invoke('core:state'),
+  onCoreState(cb) {
+    const listener = (_e: Electron.IpcRendererEvent, state: CoreState) => cb(state)
+    ipcRenderer.on('core:state', listener)
+    return () => ipcRenderer.off('core:state', listener)
   },
+  restartCore: () => ipcRenderer.invoke('core:restart'),
+  showLogs: () => ipcRenderer.invoke('app:logs'),
+  reportError: text => ipcRenderer.invoke('app:report-error', text),
 
   pickDirectory(): Promise<string | null> {
     return ipcRenderer.invoke('dialog:pick-directory') as Promise<string | null>
-  },
-
-  pickFiles(): Promise<string[]> {
-    return ipcRenderer.invoke('dialog:pick-files') as Promise<string[]>
   },
 
   saveDiagram(svg: string): Promise<boolean> {
     return ipcRenderer.invoke('diagram:save', svg) as Promise<boolean>
   },
 
-  saveImage(image): Promise<boolean> {
-    return ipcRenderer.invoke('image:save', image) as Promise<boolean>
-  },
-
   openExternal(url: string): Promise<void> {
     return ipcRenderer.invoke('shell:open-external', url) as Promise<void>
-  },
-
-  resolveProjectFile(taskId, reference) {
-    return ipcRenderer.invoke('file:resolve', taskId, reference)
-  },
-
-  inspectProjectFile(taskId, reference) {
-    return ipcRenderer.invoke('file:inspect', taskId, reference)
-  },
-
-  openProjectFile(taskId, reference) {
-    return ipcRenderer.invoke('file:open', taskId, reference) as Promise<void>
-  },
-
-  revealProjectFile(taskId, reference) {
-    return ipcRenderer.invoke('file:reveal', taskId, reference) as Promise<void>
   },
 
   codexConnected() {
@@ -153,31 +133,10 @@ const api: OpenYakApi = {
     return ipcRenderer.invoke('codex:skill-enabled', path, enabled) as Promise<boolean>
   },
 
-  inspectArtifact(taskId, artifact) {
-    return ipcRenderer.invoke('artifact:inspect', taskId, artifact)
-  },
-
-  openArtifact(taskId, filePath) {
-    return ipcRenderer.invoke('artifact:open', taskId, filePath) as Promise<void>
-  },
-
-  revealArtifact(taskId, filePath) {
-    return ipcRenderer.invoke('artifact:reveal', taskId, filePath) as Promise<void>
-  },
-
   setTheme(theme): Promise<void> {
     return ipcRenderer.invoke('theme:set', theme) as Promise<void>
   },
 
-  // Sandboxed renderers do not see File.path; the preload resolves dropped or pasted
-  // files to their on-disk path so the agent can be pointed at them.
-  pathForFile(file: File): string {
-    try {
-      return webUtils.getPathForFile(file)
-    } catch {
-      return ''
-    }
-  },
 }
 
 contextBridge.exposeInMainWorld('openyak', api)

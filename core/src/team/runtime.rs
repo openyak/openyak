@@ -133,6 +133,13 @@ pub fn stage(ctx: &Ctx, task: &str, p: Value) -> Result<()> {
         is_internal(task),
         tr("Only team tasks can use this tool.", "只允许团队执行调用")
     );
+    let (team, attempt) = {
+        let c = ctx.store.conn.lock().unwrap();
+        let team = load(&c, &owner(&c, task)?)?;
+        let attempt = team.active_task(task)?.clone();
+        (team, attempt)
+    };
+    delivery::check_evidence(&data_root(ctx)?, &team, &attempt, &p)?;
     let mut c = ctx.store.conn.lock().unwrap();
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut t = load(&tx, &owner(&tx, task)?)?;
@@ -320,12 +327,20 @@ impl Team {
                 "成员已达到该目标的调用上限"
             )
         );
-        let elapsed: i64 = attempts.filter_map(elapsed).sum();
+        let elapsed: i64 = attempts.clone().filter_map(elapsed).sum();
         ensure!(
             elapsed < self.settings.max_minutes * 60_000,
             tr(
                 "This goal has reached its total time limit.",
                 "目标已达到累计运行时长上限"
+            )
+        );
+        let tokens: u64 = attempts.map(Attempt::tokens).sum();
+        ensure!(
+            self.settings.max_ktokens == 0 || tokens < self.settings.max_ktokens * 1000,
+            tr(
+                "This goal has reached its token limit.",
+                "目标已达到 token 用量上限"
             )
         );
         Ok(())
@@ -703,6 +718,7 @@ fn run_project(ctx: &Arc<Ctx>, id: &str) -> Result<()> {
 }
 
 pub fn start(ctx: &Arc<Ctx>) -> Result<()> {
+    cleanup::sweep(&data_root(ctx)?);
     // A queued command hasn't run. An interrupted worker may already have made
     // changes, so its owner must verify the side effects before retrying.
     for id in due(ctx)? {

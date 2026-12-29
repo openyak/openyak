@@ -20,6 +20,9 @@ pub(super) struct Team {
     pub brief_revision: u64,
     pub bots: Vec<Bot>,
     pub messages: Vec<Message>,
+    // Older messages per Bot that the desktop can still request.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub archived: std::collections::BTreeMap<String, u64>,
     pub goals: Vec<Goal>,
     pub work: Vec<Work>,
     pub attempts: Vec<Attempt>,
@@ -46,6 +49,9 @@ pub(super) struct Settings {
     pub concurrency: usize,
     pub max_turns: usize,
     pub max_minutes: i64,
+    /// Thousands of new tokens per goal. Zero means no limit.
+    #[serde(default)]
+    pub max_ktokens: u64,
     pub max_rework: usize,
     pub max_depth: usize,
 }
@@ -58,6 +64,7 @@ impl Default for Settings {
             concurrency: 2,
             max_turns: 20,
             max_minutes: 60,
+            max_ktokens: 0,
             max_rework: 2,
             max_depth: 4,
         }
@@ -121,8 +128,18 @@ pub(super) struct Goal {
     pub artifact_hashes: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub delivery_hash: String,
+    // Which files delivery_hash covers. Zero for deliveries made before the
+    // archive kept build output and project dotfiles.
+    #[serde(default)]
+    pub delivery_format: u8,
+    // Hidden, private or linked files that were not delivered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omitted: Vec<String>,
     pub reviewer_id: Option<String>,
     pub client_id: String,
+    // Runs and events of this closed goal are read on request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub history_archived: bool,
 }
 impl Goal {
     pub fn closed(&self) -> bool {
@@ -197,6 +214,16 @@ pub(super) struct Attempt {
     pub return_to: Option<String>,
 }
 impl Attempt {
+    /// Tokens the run read or wrote for the first time. Each step reads the
+    /// whole context again from the cache, which would hide the real work.
+    pub fn tokens(&self) -> u64 {
+        let n = |key: &str| self.usage[key].as_u64().unwrap_or_default();
+        // Codex counts cached tokens as input, Claude reports them separately.
+        (n("inputTokens") + n("outputTokens")).saturating_sub(n("cachedInputTokens"))
+            + n("input_tokens")
+            + n("cache_creation_input_tokens")
+            + n("output_tokens")
+    }
     pub fn report(&self) -> bool {
         self.kind == "dialog" && self.client_id.starts_with("schedule:")
     }
@@ -246,6 +273,48 @@ pub(super) struct Schedule {
     pub kind: String,
 }
 
+/// Every value a status or kind may have. The desktop declares the same words
+/// as TypeScript unions, and the contract test compares the two.
+pub(super) const WORDS: &[(&str, &[&str])] = &[
+    (
+        "goal",
+        &[
+            "queued",
+            "running",
+            "waiting",
+            "paused",
+            "failed",
+            "cancelled",
+            "delivered",
+        ],
+    ),
+    (
+        "work",
+        &[
+            "queued",
+            "running",
+            "waiting",
+            "review",
+            "accepted",
+            "failed",
+            "cancelled",
+        ],
+    ),
+    (
+        "attempt",
+        &["queued", "running", "done", "failed", "cancelled"],
+    ),
+    ("attempt_kind", &["dialog", "work", "review", "ask"]),
+    ("decision", &["open", "answered", "cancelled"]),
+    (
+        "proposal",
+        &["pending", "applied", "dismissed", "outdated", "superseded"],
+    ),
+    ("call", &["scheduled", "ringing", "live", "ended", "missed"]),
+    ("schedule_kind", &["digest", "report", "goal", "reminder"]),
+    ("role", &["user", "bot", "system"]),
+];
+
 pub(super) fn bounded(text: &str, max: usize) -> Result<()> {
     ensure!(
         text.chars().count() <= max && !text.contains('\0'),
@@ -277,6 +346,27 @@ pub(super) fn clip(s: &str, n: usize) -> String {
 }
 
 impl Team {
+    /// The first value outside WORDS. A misspelled status would otherwise be
+    /// saved and then match nothing.
+    #[cfg(any(test, debug_assertions))]
+    pub fn unknown_word(&self) -> Option<String> {
+        let goals = self.goals.iter().map(|v| ("goal", &v.status));
+        goals
+            .chain(self.work.iter().map(|v| ("work", &v.status)))
+            .chain(self.attempts.iter().map(|v| ("attempt", &v.status)))
+            .chain(self.attempts.iter().map(|v| ("attempt_kind", &v.kind)))
+            .chain(self.decisions.iter().map(|v| ("decision", &v.status)))
+            .chain(self.proposals.iter().map(|v| ("proposal", &v.status)))
+            .chain(self.calls.iter().map(|v| ("call", &v.status)))
+            .chain(self.schedules.iter().map(|v| ("schedule_kind", &v.kind)))
+            .chain(self.messages.iter().map(|v| ("role", &v.role)))
+            .find(|(field, value)| {
+                !WORDS
+                    .iter()
+                    .any(|(name, words)| name == field && words.contains(&value.as_str()))
+            })
+            .map(|(field, value)| format!("{field}: {value}"))
+    }
     pub fn bot(&self, id: &str) -> Result<&Bot> {
         self.bots
             .iter()

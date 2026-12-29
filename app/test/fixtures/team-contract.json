@@ -1,0 +1,457 @@
+{
+  "snapshot": {
+    "project_id": "p",
+    "managed": true,
+    "source_revision": 1,
+    "seq": 7,
+    "settings": {
+      "enabled": true,
+      "default_bot_id": "lead",
+      "memory": "",
+      "concurrency": 2,
+      "max_turns": 20,
+      "max_minutes": 60,
+      "max_ktokens": 500,
+      "max_rework": 2,
+      "max_depth": 4
+    },
+    "project_brief": "Brief",
+    "brief_revision": 1,
+    "bots": [
+      {
+        "id": "lead",
+        "system_role": "lead",
+        "name": "Maya",
+        "role": "Role",
+        "brief": "Brief",
+        "manager_id": null,
+        "engine": "codex",
+        "model": "",
+        "write": true,
+        "paused": false,
+        "archived": false,
+        "memory": "",
+        "revision": 1,
+        "delegates": [
+          "writer"
+        ],
+        "max_turns": 20
+      },
+      {
+        "id": "secretary",
+        "system_role": "secretary",
+        "name": "Alex",
+        "role": "Role",
+        "brief": "Brief",
+        "manager_id": "lead",
+        "engine": "codex",
+        "model": "",
+        "write": true,
+        "paused": false,
+        "archived": false,
+        "memory": "",
+        "revision": 1,
+        "delegates": [],
+        "max_turns": 20
+      },
+      {
+        "id": "writer",
+        "system_role": null,
+        "name": "Sam",
+        "role": "Role",
+        "brief": "Brief",
+        "manager_id": "lead",
+        "engine": "codex",
+        "model": "",
+        "write": true,
+        "paused": false,
+        "archived": false,
+        "memory": "",
+        "revision": 1,
+        "delegates": [],
+        "max_turns": 20
+      }
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "bot_id": "lead",
+        "goal_id": null,
+        "role": "user",
+        "text": "Hello",
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "client_id": "c1"
+      },
+      {
+        "id": "m2",
+        "bot_id": "lead",
+        "goal_id": "g1",
+        "role": "bot",
+        "text": "Hi",
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "client_id": ""
+      }
+    ],
+    "archived": {
+      "lead": 12
+    },
+    "goals": [
+      {
+        "id": "g1",
+        "owner_id": "lead",
+        "title": "Report",
+        "objective": "Write it",
+        "status": "delivered",
+        "summary": "Done",
+        "result": "Report",
+        "priority": 2,
+        "turns": 3,
+        "version": 1,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "updated_at": "2026-01-05T09:00:00+00:00",
+        "workspace": "/w",
+        "source_revision": 1,
+        "read_only": false,
+        "base_goal_id": null,
+        "artifacts": [
+          "report.md"
+        ],
+        "artifact_hashes": {
+          "report.md": "abc"
+        },
+        "delivery_hash": "def",
+        "delivery_format": 1,
+        "omitted": [
+          ".env"
+        ],
+        "reviewer_id": "secretary",
+        "client_id": "c2",
+        "history_archived": true
+      }
+    ],
+    "work": [
+      {
+        "id": "w1",
+        "goal_id": "g1",
+        "parent_id": null,
+        "bot_id": "writer",
+        "reviewer_id": "lead",
+        "text": "Draft",
+        "status": "accepted",
+        "result": "Report",
+        "owner_summary": "Summary",
+        "evidence": [
+          "checked"
+        ],
+        "requires_write": true,
+        "review_note": "",
+        "candidate_hash": "abc",
+        "version": 1,
+        "rework": 0,
+        "depends_on": []
+      }
+    ],
+    "attempts": [
+      {
+        "call": {
+          "call_id": "call",
+          "mode": "respond"
+        },
+        "hold_for_attempt_id": "a0",
+        "steer_attempt_id": "a0",
+        "id": "a1",
+        "task_id": "t1",
+        "goal_id": null,
+        "bot_id": "lead",
+        "work_id": null,
+        "kind": "dialog",
+        "status": "done",
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "started_at": "2026-01-05T09:00:00+00:00",
+        "finished_at": "2026-01-05T09:00:00+00:00",
+        "error": "",
+        "superseded_at": "2026-01-05T09:00:00+00:00",
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 2
+        },
+        "return_to": null,
+        "client_id": "c1",
+        "predictions": true,
+        "work_version": 0,
+        "bot_revision": 1,
+        "brief_revision": 1,
+        "org_revision": 0,
+        "schedule_revision": 0,
+        "engine": "codex",
+        "write": false
+      }
+    ],
+    "decisions": [
+      {
+        "id": "d1",
+        "goal_id": "g1",
+        "bot_id": "lead",
+        "question": "Which one?",
+        "options": [
+          "A",
+          "B"
+        ],
+        "answer": null,
+        "status": "open",
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "attempt_id": "a1"
+      }
+    ],
+    "proposals": [
+      {
+        "id": "p1",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "action": "goal",
+        "text": "A proposal",
+        "title": "T",
+        "objective": "O",
+        "reviewer_id": "secretary",
+        "read_only": true,
+        "base_goal_id": "g1",
+        "project_brief": "B"
+      },
+      {
+        "id": "p2",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "action": "control",
+        "text": "A proposal",
+        "target_id": "g1",
+        "version": 1,
+        "op": "update",
+        "objective": "O"
+      },
+      {
+        "id": "p3",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "action": "handoff",
+        "text": "A proposal",
+        "target_id": "lead",
+        "instruction": "Forward it"
+      },
+      {
+        "id": "p4",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "action": "team",
+        "text": "A proposal",
+        "next_step": {
+          "title": "T",
+          "objective": "O",
+          "reviewer_id": null,
+          "read_only": false
+        },
+        "changes": [
+          {
+            "op": "create",
+            "bot_id": null,
+            "name": "Kim",
+            "role": "QA",
+            "brief": "Check",
+            "manager_id": "lead"
+          }
+        ],
+        "project_brief": "B"
+      },
+      {
+        "id": "p5",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "action": "brief",
+        "text": "A proposal",
+        "project_brief": "B"
+      },
+      {
+        "id": "p6",
+        "bot_id": "lead",
+        "status": "pending",
+        "goal_id": null,
+        "created_at": "2026-01-05T09:00:00+00:00",
+        "schedule_preview": {
+          "id": "s1",
+          "bot_id": "secretary",
+          "text": "Weekly report",
+          "every_minutes": 0,
+          "time": "09:00",
+          "weekdays": [
+            1
+          ],
+          "next_at": "2026-01-05T09:00:00+00:00",
+          "enabled": true,
+          "kind": "report"
+        },
+        "action": "schedule",
+        "text": "A proposal",
+        "schedule": {
+          "op": "create",
+          "schedule_id": null,
+          "bot_id": "secretary",
+          "kind": "report",
+          "instruction": "Weekly report",
+          "time": "09:00",
+          "weekdays": [
+            1
+          ],
+          "every_minutes": null,
+          "once_at": null
+        }
+      }
+    ],
+    "org_revision": 0,
+    "schedule_revision": 0,
+    "schedules": [
+      {
+        "id": "s1",
+        "bot_id": "secretary",
+        "text": "Weekly report",
+        "every_minutes": 0,
+        "time": "09:00",
+        "weekdays": [
+          1
+        ],
+        "next_at": "2026-01-05T09:00:00+00:00",
+        "enabled": true,
+        "kind": "report"
+      }
+    ],
+    "calls": [
+      {
+        "organizer_id": "secretary",
+        "invitation_id": "m2",
+        "plan": {
+          "id": "x",
+          "topic": "Next",
+          "time": "2026-01-05T09:00:00+00:00",
+          "repeat": "once",
+          "ids": [
+            "lead"
+          ]
+        },
+        "id": "call",
+        "topic": "Plan",
+        "at": "2026-01-05T09:00:00Z",
+        "repeat": "weekly",
+        "status": "ended",
+        "members": [
+          {
+            "bot_id": "lead",
+            "from": 0
+          }
+        ],
+        "lines": [
+          {
+            "voice_id": "v1",
+            "interrupted": true,
+            "bot_id": "lead",
+            "name": "Maya",
+            "text": "Ready",
+            "at": "2026-01-05T09:00:00+00:00"
+          }
+        ],
+        "hands": [],
+        "minutes": {
+          "bot_id": "lead",
+          "name": "Maya",
+          "text": "Ready",
+          "at": "2026-01-05T09:00:00+00:00"
+        },
+        "review": null,
+        "confirmed": true
+      }
+    ],
+    "events": [
+      {
+        "id": "e1",
+        "goal_id": "g1",
+        "bot_id": "lead",
+        "kind": "work",
+        "text": "Done",
+        "created_at": "2026-01-05T09:00:00+00:00"
+      }
+    ],
+    "engines": [
+      "codex"
+    ]
+  },
+  "words": {
+    "goal": [
+      "queued",
+      "running",
+      "waiting",
+      "paused",
+      "failed",
+      "cancelled",
+      "delivered"
+    ],
+    "work": [
+      "queued",
+      "running",
+      "waiting",
+      "review",
+      "accepted",
+      "failed",
+      "cancelled"
+    ],
+    "attempt": [
+      "queued",
+      "running",
+      "done",
+      "failed",
+      "cancelled"
+    ],
+    "attempt_kind": [
+      "dialog",
+      "work",
+      "review",
+      "ask"
+    ],
+    "decision": [
+      "open",
+      "answered",
+      "cancelled"
+    ],
+    "proposal": [
+      "pending",
+      "applied",
+      "dismissed",
+      "outdated",
+      "superseded"
+    ],
+    "call": [
+      "scheduled",
+      "ringing",
+      "live",
+      "ended",
+      "missed"
+    ],
+    "schedule_kind": [
+      "digest",
+      "report",
+      "goal",
+      "reminder"
+    ],
+    "role": [
+      "user",
+      "bot",
+      "system"
+    ]
+  }
+}

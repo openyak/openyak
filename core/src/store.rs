@@ -32,6 +32,8 @@ pub struct Task {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// Parts live in short lists that are written to disk, so size is not a concern.
+#[allow(clippy::large_enum_variant)]
 pub enum Part {
     Text {
         text: String,
@@ -684,6 +686,38 @@ impl Store {
         })
     }
 
+    /// Raw provider envelopes are only for troubleshooting a recent run. Delete old
+    /// ones in short steps so that nothing waits long for the database.
+    pub fn prune_raw_events(&self, before: &str) -> Result<usize> {
+        let (mut from, mut removed) = (0i64, 0);
+        loop {
+            // Rows are appended, so they are also in time order.
+            let (last, newest): (Option<i64>, Option<String>) = self.with(|c| {
+                c.query_row(
+                    "SELECT max(rowid), max(created_at) FROM (SELECT rowid, created_at \
+                     FROM agent_events WHERE rowid > ?1 ORDER BY rowid LIMIT 2000)",
+                    [from],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })?;
+            let (Some(last), Some(newest)) = (last, newest) else {
+                break;
+            };
+            removed += self.with(|c| {
+                c.execute(
+                    "DELETE FROM agent_events WHERE rowid > ?1 AND rowid <= ?2 \
+                     AND kind = 'provider.raw' AND created_at < ?3",
+                    params![from, last, before],
+                )
+            })?;
+            if newest.as_str() >= before {
+                break;
+            }
+            from = last;
+        }
+        Ok(removed)
+    }
+
     /// Raw provider envelopes, paginated independently from rendered chat events.
     pub fn runtime_events(&self, task_id: &str, after: i64, limit: i64) -> Result<Value> {
         self.with(|c| {
@@ -1197,6 +1231,36 @@ mod tests {
             s.list_messages("t").unwrap()[0].stop_reason.as_deref(),
             Some("end_turn")
         );
+    }
+
+    #[test]
+    fn only_old_diagnostic_events_are_pruned() {
+        let s = Store::in_memory().unwrap();
+        let p = s.create_project("demo", "/tmp/demo").unwrap();
+        let t = s.create_task(Some(&p.id), "first").unwrap();
+        for n in 0..4500 {
+            let kind = if n % 1000 == 0 {
+                "plan"
+            } else {
+                "provider.raw"
+            };
+            s.insert_event(&t.id, "codex", kind, serde_json::json!({ "n": n }))
+                .unwrap();
+        }
+        s.with(|c| {
+            c.execute(
+                "UPDATE agent_events SET created_at='2020-01-01T00:00:00.000Z' WHERE rowid<=4100",
+                [],
+            )
+        })
+        .unwrap();
+        assert_eq!(s.prune_raw_events("2021-01-01").unwrap(), 4100 - 5);
+        assert_eq!(s.list_events(&t.id).unwrap().len(), 5);
+        assert_eq!(
+            s.runtime_events(&t.id, 0, 200).unwrap()["events"][0]["n"],
+            4100
+        );
+        assert_eq!(s.prune_raw_events("2021-01-01").unwrap(), 0);
     }
 
     #[test]

@@ -7,12 +7,14 @@ Workflow: [`.github/workflows/v2.yml`](../.github/workflows/v2.yml).
 | Check | Failure it catches |
 | --- | --- |
 | Core tests | Transcript persistence, handoff, event preservation, permission routing and file-output normalization |
-| App tests + TypeScript + ESLint | Provider contract changes, stream reconciliation, question/approval semantics, tab state and unsafe file references |
+| `cargo fmt` + Clippy | Unformatted code and common Rust mistakes |
+| Team contract (Core and App tests) | Core and TypeScript disagreeing about a field, a status or a kind. Both check `app/test/fixtures/team-contract.json` |
+| App tests + TypeScript + ESLint | Provider contract changes, stream reconciliation, question/approval semantics, Core restarts and unsafe file references |
 | Release Core + Electron build | Missing imports/assets, native-worker bundling and production-only build failures |
 | Real Core process + deterministic worker | Restart/resume losing history, concurrent question IDs colliding, cancellation hanging, provider crash not terminating a turn |
 | Team Core, host and GUI fixtures | Unauthorized delegation, missed decisions, stale review, recovery, workspace interference, background host and navigation regressions |
+| Recovery in Electron | Long chats that cannot be read back, a Core crash that needs an app restart, one broken message emptying the window, and files left after deleting a project |
 | Team Live in Electron with local fixtures | Lost calendar invitations, misrouted steering, broken participant handoffs and missing minutes after restart |
-| Real Electron file-preview flow | Broken clickable files, Markdown/HTML rendering, code line targets, lost tabs, traversal/symlink escapes and cross-task IPC |
 | Real Electron desktop shell | Missing bundled icons, invalid menu-bar resources, window reopen/cleanup failures and app startup failures |
 | Real Chrome + browser host + MCP client | Missing authorization, cross-task browser access, takeover not blocking the agent, input not reaching the shared page, wrong HiDPI pixels and stale frames |
 
@@ -20,9 +22,6 @@ The team smoke test runs the production renderer and uses a deterministic local 
 It checks upgrade behavior with historical transcripts, restart, Bot conversations,
 settings and project controls. The browser test uses a loopback page
 and a direct MCP client: it proves host behavior, not model tool-selection ability.
-The file-preview test builds the former task-based renderer in a temporary
-directory with the production main process, preload and Core. This fixture verifies
-compatibility with stored transcripts. The desktop has no route to that renderer.
 
 The existing fast tests run as a suite (normally under a second for the App). Do
 not add coverage-percentage gates, source-text assertions, class-name snapshots,
@@ -35,6 +34,8 @@ when it protects a concrete contract or reproduces a real failure.
 - A small Linux scope job selects checks. Changes under `app/`, `core/`, the CI
   workflow/scripts, Cargo configuration, or root dependency/toolchain inputs run
   verification. README, screenshots, other docs and legacy v1-only changes skip it.
+- After a push to `main` or a manual start, a second macOS job builds the package
+  and starts it outside the checkout. Pull requests skip it because bundling Codex is slow.
 - One macOS 15 verification job: this is the desktop platform currently exercised
   by the project. No Linux/Windows desktop-support claim is implied.
 - `mise.toml` is the single source for Node and Rust versions. `npm ci` and Cargo
@@ -73,6 +74,8 @@ OpenYak data, browser profiles or databases are uploaded. Fork PRs use hosted ru
 ```bash
 mise install
 npm ci
+cargo fmt --check --manifest-path core/Cargo.toml
+cargo clippy --locked --all-targets --manifest-path core/Cargo.toml -- -D warnings
 cargo test --locked --manifest-path core/Cargo.toml
 npm run test -w app
 npm run check -w app
@@ -80,7 +83,8 @@ cargo build --locked --release --manifest-path core/Cargo.toml
 npm run build -w app
 export OPENYAK_CORE_BIN="$PWD/core/target/release/openyak-core"
 node app/scripts/native-core-smoke.mjs fake
-node app/scripts/file-preview-gui-smoke.mjs
+node app/scripts/team-gui-smoke.mjs
+node app/scripts/team-recovery-smoke.mjs
 node app/scripts/desktop-icons-acceptance.mjs
 node app/scripts/browser-host-acceptance.mjs
 ```

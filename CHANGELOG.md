@@ -2,6 +2,33 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- Load earlier messages at the top of a long chat, and read the full history
+  of a finished goal.
+- Limit the tokens a goal may use under Settings. The limit is off by default.
+- Choose **Show Logs** in the menu bar item when something goes wrong.
+- A delivery lists the files it leaves out, such as private or dependency files.
+
+### Changed
+
+- Long projects stay fast. Older messages and finished runs are stored
+  separately and loaded when you open them.
+- Permission and question cards follow the app language.
+- The Mac app contains one copy of Codex instead of two.
+- The packager can sign with a Developer ID and notarize the app and disk image.
+
+### Fixed
+
+- Deliveries include build output and project dotfiles that were left out before.
+- OpenYak restarts its local service after a crash and continues, and an error in
+  one message no longer empties the window.
+- Long command output no longer slows down the app.
+- Spoken turns are saved when another line reaches the call transcript first.
+- Deleting a project also removes its working copies and deliveries.
+
 ## [2.0.0-alpha.3](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3) — 2026-12-18
 
 ### Added

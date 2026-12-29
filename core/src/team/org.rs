@@ -98,6 +98,7 @@ impl Team {
             (1..=6).contains(&s.concurrency)
                 && (1..=100).contains(&s.max_turns)
                 && (1..=1440).contains(&s.max_minutes)
+                && s.max_ktokens <= 100_000
                 && s.max_rework <= 5
                 && (1..=8).contains(&s.max_depth),
             tr("Check the project’s run limits.", "项目运行上限无效")

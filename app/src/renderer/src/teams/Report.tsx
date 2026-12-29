@@ -27,7 +27,6 @@ export function Report({ text, goal, session }: { text: string; goal?: Goal; ses
   if (!session || !goal) return body
   return (
     <ProjectFileReferenceProvider
-      taskId={null}
       resolveFile={(path) => (canPreviewGoalFile(path) ? deliveryFile(goal, path) : undefined)}
       onOpen={({ path }) => {
         void window.openyak.previewGoalFile(session.data.project_id, goal.id, path).catch(session.report)

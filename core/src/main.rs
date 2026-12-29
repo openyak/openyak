@@ -134,6 +134,7 @@ async fn run(desktop_runtimes: Option<String>) -> Result<()> {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .with_writer(std::io::stderr)
+        .with_ansi(false)
         .init();
 
     let args = Args::parse();
@@ -190,6 +191,17 @@ async fn run(desktop_runtimes: Option<String>) -> Result<()> {
     });
 
     team::start(&ctx)?;
+    let store = Arc::downgrade(&ctx);
+    tokio::task::spawn_blocking(move || {
+        let Some(ctx) = store.upgrade() else { return };
+        let before = (chrono::Utc::now() - chrono::Duration::days(14))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        match ctx.store.prune_raw_events(&before) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("removed {n} old diagnostic events"),
+            Err(e) => warn!("prune diagnostic events: {e:#}"),
+        }
+    });
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {

@@ -1,10 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, shell } from 'electron'
-import { execFileSync } from 'node:child_process'
+import {
+  app, BrowserWindow, crashReporter, dialog, ipcMain, nativeTheme, net, Notification, powerMonitor, protocol, session, shell,
+} from 'electron'
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { CoreClient, CoreError } from './core-client'
+import { CoreSupervisor } from './core-supervisor'
+import { LogFile } from './log'
+import { shellPath } from './shell-path'
 import { currentLanguage, loadLanguage, saveLanguage, t } from './locale'
 import { canPresentRequest, checkRendererMethod, HostRequests } from './host-requests'
 import { CodexLive } from './codex-live'
@@ -14,28 +18,12 @@ import { exportGoalFile, goalWorkspace, loadGoalPreview } from './goal-file'
 import { goalPreviewScheme, showGoalPreview } from './goal-preview'
 import type { TeamSnapshot } from '../shared/team'
 import { saveDiagramSvg } from './save-diagram'
-import { saveImageAttachment } from './save-image'
 import { agentHostProfiles } from './agent-host-profiles'
 import { CodexHostClient } from './codex-host'
 import { BrowserHost } from './browser-host'
 import { createDesktopShell } from './desktop-shell'
 import { desktopQuit } from './desktop-quit'
 import type { BrowserCommand } from '../shared/browser'
-import { resolveProjectFile } from './project-file-host'
-import { taskFileRoot } from './task-file-context'
-import {
-  inspectProjectFilePreview,
-  installProjectFileProtocol,
-  projectFileScheme,
-} from './project-file-preview'
-import {
-  artifactScheme,
-  forgetArtifactGrants,
-  grantArtifactPath,
-  inspectArtifact,
-  installArtifactProtocol,
-  resolveArtifactPath,
-} from './artifact-host'
 import type {
   CodexHostCapabilities,
   CodexMcpServerSummary,
@@ -43,7 +31,6 @@ import type {
 } from '../shared/protocol'
 
 let win: BrowserWindow | null = null
-let core: CoreClient | null = null
 let desktopShell: ReturnType<typeof createDesktopShell> | null = null
 const codexHost = new CodexHostClient()
 const accountHost = new CodexHostClient(process.env.OPENYAK_CODEX_BIN)
@@ -57,36 +44,20 @@ if (process.env.OPENYAK_DATA_DIR) app.setPath('userData', path.resolve(process.e
 else if (app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'OpenYak Alpha'))
 loadLanguage(app.getPath('userData'))
 
-protocol.registerSchemesAsPrivileged([artifactScheme(), projectFileScheme(), goalPreviewScheme()])
-
-function grantFromArtifactPart(taskId: unknown, partValue: unknown): void {
-  if (typeof taskId !== 'string' || partValue == null || typeof partValue !== 'object') return
-  const part = partValue as { type?: unknown; kind?: unknown; data?: unknown }
-  if (part.type !== 'event' || typeof part.kind !== 'string' || !part.kind.startsWith('artifact.')) return
-  if (part.data == null || typeof part.data !== 'object') return
-  const data = part.data as { artifact?: { path?: unknown }; artifacts?: Array<{ path?: unknown }> }
-  grantArtifactPath(taskId, data.artifact?.path)
-  for (const artifact of Array.isArray(data.artifacts) ? data.artifacts : []) {
-    grantArtifactPath(taskId, artifact.path)
-  }
+// Diagnostics stay on this Mac. Crash dumps are written locally, never sent.
+app.setPath('crashDumps', path.join(app.getPath('userData'), 'crashes'))
+crashReporter.start({ uploadToServer: false })
+const log = new LogFile(path.join(app.getPath('userData'), 'logs'))
+function record(source: string, text: string) {
+  log.write(source, text)
+  if (!app.isPackaged) process.stderr.write(`[${source}] ${text.endsWith('\n') ? text : text + '\n'}`)
 }
+// Observe only: Electron still reports an unexpected exception as usual.
+process.on('uncaughtExceptionMonitor', error => log.write('main', error.stack ?? String(error)))
+process.on('unhandledRejection', reason =>
+  record('main', 'unhandled rejection: ' + (reason instanceof Error ? reason.stack : String(reason))))
 
-function grantFromCoreNotification(method: string, params: unknown): void {
-  if (method !== 'chat.update' || params == null || typeof params !== 'object') return
-  const update = params as { task_id?: unknown; part?: unknown }
-  grantFromArtifactPart(update.task_id, update.part)
-}
-
-function grantFromHistory(result: unknown): void {
-  if (!Array.isArray(result)) return
-  for (const messageValue of result) {
-    if (messageValue == null || typeof messageValue !== 'object') continue
-    const message = messageValue as { task_id?: unknown; parts?: unknown[] }
-    for (const part of Array.isArray(message.parts) ? message.parts : []) {
-      grantFromArtifactPart(message.task_id, part)
-    }
-  }
-}
+protocol.registerSchemesAsPrivileged([goalPreviewScheme()])
 
 const devRenderer = import.meta.env.DEV && !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
 const rendererURL = devRenderer ?? pathToFileURL(path.join(__dirname, '../renderer/index.html')).href
@@ -108,7 +79,7 @@ function handleDesktop(channel: string, listener: Parameters<typeof ipcMain.hand
   })
 }
 
-const codexLive = new CodexLive()
+const codexLive = new CodexLive(text => record('voice', text))
 handleDesktop('codex-live:start', (event, id, sdp, room) => {
   return codexLive.start(id, sdp, data => {
     if (!event.sender.isDestroyed() && appDocument(event.sender.getURL())) event.sender.send('codex-live:event', data)
@@ -142,20 +113,20 @@ function customCliAvailable() {
 }
 
 const teamHost = new TeamHost(app.getPath('userData'),
-  process.env.OPENYAK_AGENT_TRANSPORT !== 'acp' && customCliAvailable(), (method, params) => {
-    if (!core) throw new Error('Core is not running')
+  (app.isPackaged || process.env.OPENYAK_AGENT_TRANSPORT !== 'acp') && customCliAvailable(), (method, params) => {
     return core.request(method, params)
   })
 
 handleDesktop('team:host', () => teamHost.state)
 handleDesktop('settings:language', (_event, choice) =>
   saveLanguage(app.getPath('userData'), choice, async language => {
-    if (core) await core.request('team.language', { language })
-  }),
+    // A stopped Core reads the saved language when it starts.
+    if (core.state.status === 'running') await core.request('team.language', { language })
+  }).then(() => desktopShell?.translate()),
 )
 handleDesktop('team:set-host', (_event, patch) => teamHost.set(patch))
 async function goalFiles(projectId: unknown, goalId: unknown) {
-  if (!core || typeof projectId !== 'string' || typeof goalId !== 'string') throw new Error('Invalid goal')
+  if (typeof projectId !== 'string' || typeof goalId !== 'string') throw new Error('Invalid goal')
   const snapshot = await core.request('team.snapshot', { project_id: projectId }) as TeamSnapshot
   return { userData: app.getPath('userData'), projectId, goalId, snapshot }
 }
@@ -187,12 +158,14 @@ function notices(): Record<string, string> {
     delivered: t('Your team has delivered a goal.', '团队已交付一项目标。'),
     failed: t('Work has stopped. Check project progress.', '团队遇到了问题，请查看项目进度。'),
     digest: t('Your project update is ready.', '新的项目简报已就绪。'),
+    stopped: t('OpenYak has stopped working in the background. Open it to restart.', 'OpenYak 的后台服务已停止，请打开应用重新启动。'),
     request: t('An action needs your approval.', '有一项操作正在等待你的确认。'),
   }
 }
 const lastNotice = new Map<string, number>()
 function notify(kind: string, projectId?: string, seq?: number) {
-  if (shuttingDown || !teamHost.state.notifications || win?.isFocused()) return
+  // Schedules have stopped too, so say so even if routine updates are off.
+  if (shuttingDown || (kind !== 'stopped' && !teamHost.state.notifications) || win?.isFocused()) return
   const labels = notices()
   if (!Object.hasOwn(labels, kind)) return
   if (projectId && seq !== undefined) {
@@ -207,8 +180,8 @@ function notify(kind: string, projectId?: string, seq?: number) {
 
 handleDesktop('browser:list', () => browserHost.list())
 handleDesktop('browser:create', async (_event, taskId: string) => {
-  const root = await fileRoot(taskId)
-  browserHost.ensure(taskId, root)
+  const { cwd } = await core.request('task.context', { task_id: taskId }) as { cwd: string }
+  browserHost.ensure(taskId, cwd)
   await browserHost.command(taskId, { type: 'takeover' })
   return browserHost.command(taskId, { type: 'new' })
 })
@@ -223,30 +196,16 @@ function resolveCoreBinary(): string {
   return path.join(process.resourcesPath, 'openyak-core')
 }
 
-/**
- * PATH as the user's login shell sees it. An app launched from the Dock or Finder gets a
- * bare one, which is where the agents look for `git` and the tools they run.
- */
-function shellPath(): string | null {
-  if (process.platform === 'win32') return null
-  const sh = process.env.SHELL || '/bin/zsh'
-  try {
-    const out = execFileSync(sh, ['-ilc', 'echo -n "$PATH"'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    return out || null
-  } catch {
-    return null
-  }
-}
-
 // Keep inactive providers out of both native prewarming and ACP discovery.
 // An existing login or an old Chat must never implicitly enable a provider.
 const enableClaude = !app.isPackaged && process.env.OPENYAK_ENABLE_CLAUDE === '1'
 
+// ACP stays available to compare transports in development. It brings another
+// copy of Codex, so packaged builds do not contain it.
+const acp = !app.isPackaged && process.env.OPENYAK_AGENT_TRANSPORT === 'acp'
+
 function adapters(): Record<string, { command: string; args: string[]; env: Record<string, string> }> {
+  if (!acp) return {}
   const env = { ELECTRON_RUN_AS_NODE: '1' }
   return {
     ...(enableClaude ? {
@@ -264,11 +223,12 @@ function adapters(): Record<string, { command: string; args: string[]; env: Reco
   }
 }
 
-function startCore(): CoreClient {
+async function startCore(): Promise<CoreClient> {
   const binary = resolveCoreBinary()
   const dataDir = app.getPath('userData')
-  const shPath = shellPath()
-  if (shPath) process.env.PATH = shPath
+  loginPath ??= shellPath()
+  const found = await loginPath
+  if (found) process.env.PATH = found
   const args = [
     '--data-dir',
     dataDir,
@@ -279,7 +239,7 @@ function startCore(): CoreClient {
   ]
   // Core consumes and removes the launch map before starting workers. Keep
   // browser registration credentials out of command-line arguments and logs.
-  const runtimes = process.env.OPENYAK_AGENT_TRANSPORT === 'acp' ? {} : Object.fromEntries(
+  const runtimes = acp ? {} : Object.fromEntries(
     ['codex', ...(enableClaude ? ['claude'] : []), ...(teamHost.state.custom_cli ? ['custom'] : [])].map(agent => [agent, {
       command: process.execPath,
       args: [path.join(__dirname, 'runtime-worker.js'), agent],
@@ -288,7 +248,7 @@ function startCore(): CoreClient {
   )
   const client = new CoreClient(binary, args, {
     ...process.env, OPENYAK_LANGUAGE: currentLanguage(), OPENYAK_DESKTOP_RUNTIMES: JSON.stringify(runtimes),
-  })
+  }, text => record('core', text))
   const desktopNotification = teamNotifications()
   client.on('notification', (method: string, params: unknown) => {
     if (method === 'runtime.request.closed') requests.cancel((params as { request_id: string }).request_id)
@@ -298,7 +258,6 @@ function startCore(): CoreClient {
     }
     const event = desktopNotification(method, params)
     if (!event) return
-    grantFromCoreNotification(event.method, event.params)
     win?.webContents.send('core:notification', event)
   })
 
@@ -320,22 +279,41 @@ function startCore(): CoreClient {
     notify('request')
   })
 
-  client.on('exit', (code: number | null, signal: string | null) => {
-    if (core === client) core = null
-    if (shuttingDown) return
-    requests.dispose()
-    teamHost.close()
-    console.error(`[main] core exited: code=${code} signal=${signal}`)
-    win?.webContents.send('core:exited', { code, signal })
-  })
-
   return client
+}
+
+let loginPath: Promise<string | null> | undefined
+const core = new CoreSupervisor({
+  spawn: startCore,
+  lost: () => requests.forget(),
+  log: text => record('main', text),
+  changed: (state, restarted) => {
+    // Everything on screen was read from the previous process.
+    if (restarted) win?.webContents.send('core:notification', { method: 'core.restarted', params: {} })
+    win?.webContents.send('core:state', state)
+    if (state.status === 'stopped') {
+      record('main', 'core stopped: ' + state.detail)
+      notify('stopped')
+    }
+  },
+})
+handleDesktop('core:state', () => core.state)
+handleDesktop('core:restart', () => core.retry())
+handleDesktop('app:logs', () => showLogs())
+handleDesktop('app:report-error', (_event, text) => {
+  if (typeof text === 'string') record('renderer', text.slice(0, 16_000))
+})
+
+function showLogs() {
+  if (existsSync(log.file)) shell.showItemInFolder(log.file)
+  else void shell.openPath(log.dir)
 }
 
 // Window chrome matches the renderer's theme so there is no flash on launch and the
 // title-bar area (macOS traffic lights sit over the sidebar) blends in.
 const windowBackground = () => (nativeTheme.shouldUseDarkColors ? '#171717' : '#f7f7f8')
 
+let reloadedAt = 0
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1200,
@@ -357,13 +335,13 @@ function createWindow(): void {
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
   if (import.meta.env.DEV) {
     win.webContents.on('console-message', (event) => {
-      if (event.level === 'error') console.error(`[renderer] ${event.message}`)
+      if (event.level === 'error') record('renderer', event.message)
     })
   }
 
@@ -411,10 +389,16 @@ function createWindow(): void {
     win = null
     void browserHost.unwatchAll()
   })
-  win.webContents.on('render-process-gone', () => {
+  win.webContents.on('render-process-gone', (_event, details) => {
     codexLive.stop()
     requests.detach()
     void browserHost.unwatchAll()
+    if (details.reason === 'clean-exit') return
+    record('main', `window stopped: ${details.reason} (${details.exitCode})`)
+    // Show the app again instead of an empty window, but never in a loop.
+    if (shuttingDown || Date.now() - reloadedAt < 60_000) return
+    reloadedAt = Date.now()
+    if (!roomWindow.isDestroyed()) roomWindow.webContents.reload()
   })
 
   if (devRenderer) {
@@ -439,18 +423,11 @@ nativeTheme.on('updated', () => {
 
 handleDesktop('core:request', async (_event, method: string, params: unknown) => {
   checkRendererMethod(method, params)
-  if (!core) throw new Error('core is not running')
   try {
     const result = await core.request(method, params)
-    if (method === 'project.delete' || method === 'project.update') teamHost.check(record(params).project_id)
+    if (method === 'project.delete' || method === 'project.update') teamHost.check(fields(params).project_id)
     if (method === 'bot.archive' || method === 'bot.update' || method === 'team.configure' || method === 'proposal.resolve')
-      teamHost.check(record(params).project_id, result as TeamSnapshot)
-    if (method === 'chat.history') grantFromHistory(result)
-    if (method === 'task.delete' && params != null && typeof params === 'object') {
-      forgetArtifactGrants((params as { task_id?: unknown }).task_id)
-      const taskId = (params as { task_id?: unknown }).task_id
-      if (typeof taskId === 'string') await browserHost.forget(taskId)
-    }
+      teamHost.check(fields(params).project_id, result as TeamSnapshot)
     return result
   } catch (err) {
     // Errors crossing IPC lose their fields; flatten to a message string.
@@ -463,14 +440,6 @@ handleDesktop('dialog:pick-directory', async () => {
   const opts: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] }
   const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
-})
-
-handleDesktop('dialog:pick-files', async () => {
-  const opts: Electron.OpenDialogOptions = {
-    properties: ['openFile', 'openDirectory', 'multiSelections'],
-  }
-  const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
-  return r.canceled ? [] : r.filePaths
 })
 
 handleDesktop('diagram:save', async (_event, value: unknown) => {
@@ -486,21 +455,6 @@ handleDesktop('diagram:save', async (_event, value: unknown) => {
   )
 })
 
-handleDesktop('image:save', async (_event, value: unknown) => {
-  return saveImageAttachment(
-    value,
-    (image) => {
-      const options: Electron.SaveDialogOptions = {
-        title: 'Save image',
-        defaultPath: image.suggestedName,
-        filters: [{ name: 'Image', extensions: [image.extension] }],
-      }
-      return win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options)
-    },
-    (filePath, data) => writeFile(filePath, data),
-  )
-})
-
 handleDesktop('shell:open-external', async (_event, value: unknown) => {
   if (typeof value !== 'string') throw new Error('Expected an HTTPS URL')
   const url = new URL(value)
@@ -508,33 +462,7 @@ handleDesktop('shell:open-external', async (_event, value: unknown) => {
   await shell.openExternal(url.toString())
 })
 
-const fileRoot = (task: unknown) => taskFileRoot(task, (method, params) => {
-  if (!core) throw new Error('Core is not running')
-  return core.request(method, params)
-})
-
-handleDesktop('file:resolve', async (_event, task: unknown, reference: unknown) =>
-  resolveProjectFile(await fileRoot(task), reference),
-)
-
-handleDesktop('file:inspect', async (_event, task: unknown, reference: unknown) =>
-  inspectProjectFilePreview(await fileRoot(task), reference),
-)
-
-handleDesktop('file:open', async (_event, task: unknown, reference: unknown) => {
-  const file = await resolveProjectFile(await fileRoot(task), reference)
-  if (!file) throw new Error('File is not available in the active project')
-  const error = await shell.openPath(file.path)
-  if (error) throw new Error(error)
-})
-
-handleDesktop('file:reveal', async (_event, task: unknown, reference: unknown) => {
-  const file = await resolveProjectFile(await fileRoot(task), reference)
-  if (!file) throw new Error('File is not available in the active project')
-  shell.showItemInFolder(file.path)
-})
-
-const record = (value: unknown): Record<string, unknown> =>
+const fields = (value: unknown): Record<string, unknown> =>
   value != null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
@@ -544,7 +472,7 @@ async function collectCodexPages(method: string, params: Record<string, unknown>
   const cursors = new Set<string>()
   let cursor: string | null = null
   do {
-    const result = record(await codexHost.request(method, { ...params, cursor }))
+    const result = fields(await codexHost.request(method, { ...params, cursor }))
     data.push(...list(result.data))
     cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null
     if (cursor && cursors.has(cursor)) throw new Error(`${method} returned a repeated cursor`)
@@ -581,10 +509,10 @@ handleDesktop('codex:capabilities', async (_event, projectPath: unknown) => {
     result.status === 'rejected' ? [result.reason instanceof Error ? result.reason.message : String(result.reason)] : [],
   )
 
-  const skillsResult = calls[0].status === 'fulfilled' ? record(calls[0].value) : {}
+  const skillsResult = calls[0].status === 'fulfilled' ? fields(calls[0].value) : {}
   const skills: CodexSkillSummary[] = list(skillsResult.data).flatMap((entryValue) =>
-    list(record(entryValue).skills).map((skillValue) => {
-      const skill = record(skillValue)
+    list(fields(entryValue).skills).map((skillValue) => {
+      const skill = fields(skillValue)
       return {
         name: typeof skill.name === 'string' ? skill.name : '',
         description: typeof skill.description === 'string' ? skill.description : '',
@@ -595,17 +523,17 @@ handleDesktop('codex:capabilities', async (_event, projectPath: unknown) => {
     }),
   )
 
-  const mcpResult = calls[1].status === 'fulfilled' ? record(calls[1].value) : {}
+  const mcpResult = calls[1].status === 'fulfilled' ? fields(calls[1].value) : {}
   const mcpServers: CodexMcpServerSummary[] = list(mcpResult.data).map((serverValue) => {
-    const server = record(serverValue)
+    const server = fields(serverValue)
     return {
       name: typeof server.name === 'string' ? server.name : '',
       pluginId: typeof server.pluginId === 'string' ? server.pluginId : null,
       status: typeof server.runtimeStatus === 'string' ? server.runtimeStatus : 'notStarted',
-      toolCount: Object.keys(record(server.tools)).length,
+      toolCount: Object.keys(fields(server.tools)).length,
     }
   })
-  const appsResult = calls[2].status === 'fulfilled' ? record(calls[2].value) : {}
+  const appsResult = calls[2].status === 'fulfilled' ? fields(calls[2].value) : {}
   const capability: CodexHostCapabilities = {
     skills,
     mcpServers,
@@ -624,19 +552,6 @@ handleDesktop('codex:skill-enabled', async (_event, pathValue: unknown, enabled:
   return result.effectiveEnabled === true
 })
 
-handleDesktop('artifact:inspect', async (_event, task: unknown, artifact: unknown) =>
-  inspectArtifact(task, await fileRoot(task), artifact),
-)
-
-handleDesktop('artifact:open', async (_event, task: unknown, file: unknown) => {
-  const error = await shell.openPath(resolveArtifactPath(task, await fileRoot(task), file))
-  if (error) throw new Error(error)
-})
-
-handleDesktop('artifact:reveal', async (_event, task: unknown, file: unknown) => {
-  shell.showItemInFolder(resolveArtifactPath(task, await fileRoot(task), file))
-})
-
 handleDesktop('theme:set', (_event, value: unknown) => {
   if (value !== 'system' && value !== 'light' && value !== 'dark') {
     throw new Error('Invalid theme preference')
@@ -645,6 +560,8 @@ handleDesktop('theme:set', (_event, value: unknown) => {
 })
 
 let shuttingDown = false
+// The microphone for calls and dictation, and the copy buttons. Nothing else.
+const permissions = new Set(['media', 'clipboard-sanitized-write'])
 
 // Electron keys its singleton on userData. Tests and independent local profiles
 // set that path above, before obtaining the lock or connecting to Core.
@@ -658,12 +575,7 @@ if (!app.requestSingleInstanceLock()) {
       requests.dispose()
       desktopShell?.dispose()
       desktopShell = null
-      const client = core
-      const stopped = new Promise<void>(resolve => {
-        if (!client) return resolve()
-        client.once('exit', () => resolve())
-        client.kill()
-      })
+      const stopped = core.dispose()
       codexHost.kill()
       accountHost.kill()
       await Promise.allSettled([stopped, browserHost.close()])
@@ -677,13 +589,15 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.whenReady().then(async () => {
     if (shuttingDown) return
-    await browserHost.start()
+    // Chats and teams work without the shared browser.
+    await browserHost.start().catch(error => record('main', 'browser host: ' + String(error)))
+    session.defaultSession.setPermissionRequestHandler((contents, permission, allow, details) =>
+      allow(contents === win?.webContents && appDocument(details.requestingUrl) && permissions.has(permission)))
     if (shuttingDown) return
-    installArtifactProtocol()
-    installProjectFileProtocol()
-    core = startCore()
-    desktopShell = createDesktopShell(showWindow)
+    core.start()
+    desktopShell = createDesktopShell(showWindow, showLogs)
     createWindow()
+    powerMonitor.on('resume', () => core.retry())
 
     app.on('activate', showWindow)
   })

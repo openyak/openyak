@@ -43,7 +43,7 @@ The desktop enables only the bundled Codex CLI by default. Opening the workspace
 
 - `OPENYAK_ENABLE_CLAUDE=1` explicitly enables Claude Code after restart.
 - `OPENYAK_TEAM_CLI` opts into a trusted custom executable for teams.
-- `OPENYAK_AGENT_TRANSPORT=acp`: retained ACP behavior, after App restart.
+- `OPENYAK_AGENT_TRANSPORT=acp`: retained ACP behavior in development builds, after App restart. Packaged builds do not include the ACP adapters or their second copy of Codex.
 - `OPENYAK_CODEX_BIN`: explicit Codex executable; otherwise the pinned official package.
 - `OPENYAK_CLAUDE_BIN`: explicit CLI executable; otherwise the SDK-bundled Claude Code.
 - Core `--runtimes`: per-Agent `{command,args,env}` launch map. Standalone Core may discover ACP adapters on PATH. Desktop Core only uses adapters supplied by the host.
@@ -56,6 +56,16 @@ Chat into a new native session; it does not reuse opaque ACP adapter IDs. A save
 native session that cannot resume fails visibly, never silently starts fresh.
 Native cursors advance only after successful completion. Failed or uncertain turns
 remain eligible for the next Handoff instead of pretending their input was accepted.
+
+## Streamed output
+
+The worker sends the first text of a reply at once and then at most every 50 ms.
+Command output travels as `runtime.output {key, delta}`, never as the whole text so
+far. Core adds it to the tool call, keeps the most recent part of a long log and saves
+it in intervals. It does not forward these deltas to the desktop, which shows no
+running logs. The finished item replaces them and keeps the start and the end of very
+long output. Raw provider events leave out these deltas,
+because the finished item holds the same text. Core deletes raw events after 14 days.
 
 ## Implemented
 
@@ -70,7 +80,7 @@ remain eligible for the next Handoff instead of pretending their input was accep
   Chrome CLI option. Provider/account/extension/OS feature gates still apply.
 - Structured Claude Artifact results enter Core's existing `artifact.*` normalizer.
   Codex file changes are file-change events, not invented official Artifacts.
-- Original provider events are durable. Stable Part IDs reconcile streaming and final
+- Original provider events are kept for 14 days. Stable Part IDs reconcile streaming and final
   content. Provider-specific interpretation happens in drivers, never by tool-name
   guessing in the renderer. Unknown requests fail explicitly; unknown items are inspectable.
 - App displays child-Agent status/activity details. Raw diagnostics are not displayed
@@ -120,9 +130,7 @@ npm run build -w app
 node app/scripts/native-core-smoke.mjs fake
 node app/scripts/native-core-smoke.mjs codex    # opt-in real inference
 node app/scripts/native-runtime-smoke.mjs claude # opt-in real inference
-node app/scripts/native-gui-smoke.mjs           # opt-in Electron + Playwright
-node app/scripts/file-preview-gui-smoke.mjs     # isolated Electron file-preview regression
-node app/scripts/file-preview-gui-smoke.mjs --live # also generate a real Codex report
+node app/scripts/team-gui-smoke.mjs             # isolated Electron, scripted local CLI
 ```
 
 Deterministic Core tests use an isolated temporary database/worker and cover send,
@@ -134,19 +142,7 @@ Live Codex passed two Messages across a Core restart. Claude completed startup a
 configuration discovery but real inference hit the account session limit during
 this run. Full live Claude/tool/multi-Agent parity is not claimed.
 
-The initial Electron test passed a real Codex send, rendered completion and raw-log
-loading with no renderer exceptions. The raw-log widget has since been removed from
-Chat; the smoke test now asserts its absence. Explicit IPC fixtures verified two concurrent
-questions, fresh form state on the second question, cancellation and a child-Agent
-card. Those fixtures are not evidence of a live provider multi-Agent run. It uses
-an isolated data directory and preserves a screenshot for visual inspection.
-
 ## Task-scoped file outputs
-
-File resolve/inspect/open/reveal IPC accepts a Task ID, not a renderer-supplied root.
-The main process queries `task.context`; Core shares its cwd resolver with agent execution.
-This covers both project-bound and projectless Chats without duplicating a workspace path
-in the frontend. Canonical-path containment still rejects traversal and escaping symlinks.
 
 Successful structured Codex `fileChange` items, Claude `Write`/`Edit` tool results with
 official tool metadata, and ACP `diff` content normalize in Core to:
@@ -157,16 +153,8 @@ official tool metadata, and ACP `diff` content normalize in Core to:
 
 Original provider parts are retained. Terminal legacy history is enriched in memory,
 idempotently, without rewriting the database or changing live part indices. Failures,
-in-progress writes and deletions do not produce output cards. Shell output and response
-prose are not interpreted as file-write evidence. Official `artifact.*` remains distinct;
-both event families use the workbench. Presentation files auto-preview; source files
-remain clickable without taking focus automatically. Closing a preview or switching
-tasks does not reopen an already-presented output during the same app session.
-
-The deterministic GUI regression covers a legacy projectless Chinese/space-encoded
-report path, automatic and manual opening, Markdown rendering, nested file links,
-syntax highlighting/line targets, HTML sandboxing, multiple tabs, task switching,
-missing-file feedback and path/symlink denial. It never writes to the user's database.
+in-progress writes and deletions do not produce outputs. Shell output and response
+prose are not interpreted as file-write evidence. Official `artifact.*` remains distinct.
 
 ## Approval presentation
 
@@ -181,6 +169,7 @@ Optional `PermissionRequest.details` carries command, working directory, reason,
 network target, additional permission context, and file changes. File approvals join
 the previously received item by `itemId`; missing diffs are reported as unavailable,
 never reconstructed from assistant prose. The original `tool_call` remains intact.
+The card translates the adapter's own phrases. Text from a provider is shown as sent.
 ACP falls back to its structured diff/location/rawInput fields and keeps provider labels.
 
 The shared permission card presents scoped radio choices and one Submit action, with
