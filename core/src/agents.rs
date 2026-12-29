@@ -307,6 +307,7 @@ impl AgentPool {
             conn.run(commands_rx, cancel_rx).await;
             let ctx = conn.ctx.clone();
             if crate::team::is_internal(&key.0) {
+                crate::team::conversation_ended(&conn.cwd, &key.0);
                 ctx.agents
                     .team_workers
                     .lock()
@@ -1493,6 +1494,7 @@ fn ext_event(n: &ExtNotification) -> (String, Value) {
 /// Text and thought parts are written through at most this often; tool calls and events
 /// always are (docs/core-protocol.md, "Fidelity rule").
 const PERSIST_TEXT_EVERY: Duration = Duration::from_secs(2);
+const MAX_LIVE_OUTPUT: usize = 200_000;
 
 impl Live {
     fn new(message_id: String) -> Self {
@@ -1542,15 +1544,39 @@ impl Live {
     /// Write the parts so far, so a core that dies mid-reply leaves what it had received:
     /// always after a tool call or event, at most every `PERSIST_TEXT_EVERY` after text.
     fn persist(&mut self, store: &Store, index: usize) {
-        let now = Instant::now();
-        if matches!(self.parts[index], Part::Text { .. } | Part::Thought { .. })
-            && now.duration_since(self.last_persisted) < PERSIST_TEXT_EVERY
-        {
-            return;
+        if matches!(self.parts[index], Part::Text { .. } | Part::Thought { .. }) {
+            self.persist_soon(store);
+        } else {
+            self.persist_now(store);
         }
-        self.last_persisted = now;
+    }
+
+    fn persist_soon(&mut self, store: &Store) {
+        if self.last_persisted.elapsed() >= PERSIST_TEXT_EVERY {
+            self.persist_now(store);
+        }
+    }
+
+    fn persist_now(&mut self, store: &Store) {
+        self.last_persisted = Instant::now();
         if let Err(e) = store.update_parts(&self.message_id, &self.parts) {
             warn!("persist streaming parts: {e:#}");
+        }
+    }
+
+    /// Add to a running command's output, keeping the most recent part of a long log.
+    fn append_output(&mut self, index: usize, delta: &str) {
+        let Part::ToolCall { output, .. } = &mut self.parts[index] else {
+            return;
+        };
+        let text = output.get_or_insert_default();
+        text.push_str(delta);
+        if text.len() > 2 * MAX_LIVE_OUTPUT {
+            let mut cut = text.len() - MAX_LIVE_OUTPUT;
+            while !text.is_char_boundary(cut) {
+                cut += 1;
+            }
+            text.drain(..cut);
         }
     }
 
@@ -2445,6 +2471,22 @@ mod tests {
         assert_eq!(line["params"]["status"], "error");
         assert_eq!(line["params"]["error"], "boom");
         assert!(line["params"].get("stop_reason").is_none());
+    }
+
+    #[test]
+    fn a_running_command_keeps_the_latest_part_of_a_long_log() {
+        let mut live = Live::new("m".into());
+        live.apply(SessionUpdate::ToolCall(ToolCall::new("tc1", "build")));
+        for _ in 0..1_000 {
+            live.append_output(0, &"编译".repeat(200));
+        }
+        live.append_output(0, "END");
+        let Part::ToolCall { output, .. } = &live.parts[0] else {
+            panic!()
+        };
+        let output = output.as_ref().unwrap();
+        assert!(output.len() <= 2 * MAX_LIVE_OUTPUT && output.ends_with("END"));
+        assert!(output.starts_with(['编', '译']));
     }
 
     #[test]

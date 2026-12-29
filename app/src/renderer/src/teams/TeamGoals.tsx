@@ -1,8 +1,8 @@
 import { localizedTable, t } from '../locale'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft'
 import { ChecksIcon } from '@phosphor-icons/react/dist/csr/Checks'
-import type { Goal, TeamAttempt, TeamDecision } from '../../../shared/team'
+import type { Goal, GoalHistory, TeamAttempt, TeamDecision } from '../../../shared/team'
 import type { Message } from '../../../shared/protocol'
 import { PermissionCard } from '../PermissionCard'
 import { ElicitationCard } from '../ElicitationCard'
@@ -536,9 +536,28 @@ function GoalOwner({ data, goal, chat }: { data: Session['data']; goal: Goal; ch
   </span>
 }
 
+function useGoalHistory({ data, report }: Session, goal?: Goal) {
+  const [older, setOlder] = useState<GoalHistory & { id: string }>()
+  const id = goal?.history_archived ? goal.id : undefined
+  const projectId = data.project_id
+  useEffect(() => {
+    if (!id) return
+    let active = true
+    void window.openyak.request<GoalHistory>('team.goal_history', { project_id: projectId, goal_id: id })
+      .then((next) => { if (active) setOlder({ ...next, id }) }, report)
+    return () => { active = false }
+  }, [id, projectId, report])
+  const history = id && older?.id === id ? older : undefined
+  return {
+    attempts: [...(history?.attempts ?? []), ...data.attempts.filter((a) => a.goal_id === goal?.id)],
+    events: [...(history?.events ?? []), ...data.events.filter((e) => e.goal_id === goal?.id)],
+  }
+}
+
 export function GoalDetail({ session, goalId }: { session: Session; goalId?: string }) {
   const { data, navigate } = session
   const goal = data.goals.find((g) => g.id === goalId)
+  const { attempts, events } = useGoalHistory(session, goal)
   if (!goal)
     return (
       <div className="tm-page">
@@ -548,8 +567,6 @@ export function GoalDetail({ session, goalId }: { session: Session; goalId?: str
       </div>
     )
   const decisions = data.decisions.filter((d) => d.goal_id === goal.id && d.status === 'open')
-  const attempts = data.attempts.filter((a) => a.goal_id === goal.id)
-  const events = data.events.filter((e) => e.goal_id === goal.id)
   const showOwnerChat = data.bots.some((b) => !b.archived && b.id === goal.owner_id)
   return (
     <div className="tm-page tm-goal-page tm-goal-detail">

@@ -149,7 +149,7 @@ function ProjectEditor({
         <>
           <p>{t(`Remove “${project.name}” from OpenYak?`, `确定从 OpenYak 移除「${project.name}」吗？`)}</p>
           <p className="tm-sub">
-            {t('This permanently deletes the team, goals, and project history and revokes local access. Your source folder and files will stay in place.', '此项目的成员、目标和历史记录将永久删除，本机入口授权会撤销。源目录和文件会保留。')}
+            {t('This permanently deletes the team, goals, project history, working copies and delivered versions, and revokes local access. Export anything you want to keep first. Your source folder and files will stay in place.', '此项目的成员、目标、历史记录、工作副本和各版交付将永久删除，本机入口授权会撤销。需要保留的成果请先导出。源目录和文件会保留。')}
           </p>
         </>
       ) : (

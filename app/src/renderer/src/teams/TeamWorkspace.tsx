@@ -1,4 +1,5 @@
 import { localizedTable, t } from '../locale'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TrayIcon } from '@phosphor-icons/react/dist/csr/Tray'
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree'
@@ -299,6 +300,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
   const codexAvailable = props.agents.some((agent) => agent.id === 'codex' && agent.available)
   const { unread, markRead } = useUnreadReports(projectId, data)
   const report = useCallback((error: unknown) => setError(error === null ? null : errorText(error)), [])
+  const latest = useRef(-1)
   const accept = useCallback(
     (next: TeamSnapshot) => {
       if (next.project_id !== projectId) return
@@ -306,6 +308,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
         rememberManualSetup(next.project_id, false)
         setManual(false)
       }
+      latest.current = Math.max(latest.current, next.seq)
       setData((previous) => (!previous || next.seq >= previous.seq ? next : previous))
     },
     [projectId, manual],
@@ -351,8 +354,11 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
       }, 60)
     }
     const unsubscribe = window.openyak.onNotification((n) => {
-      if (n.method === 'team.changed' && (n.params as { project_id: string }).project_id === projectId)
-        invalidate()
+      if (n.method === 'core.restarted') invalidate()
+      if (n.method !== 'team.changed') return
+      // The reply to our own request usually carries this change already.
+      const change = n.params as { project_id: string; seq: number }
+      if (change.project_id === projectId && !(change.seq <= latest.current)) invalidate()
     })
     window.addEventListener('focus', invalidate)
     invalidate()
@@ -668,16 +674,18 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
           </header>
         )}
         {session && (
-          <TeamLive
-            session={session}
-            error={error}
-            screen={meeting}
-            setScreen={setMeeting}
-            toolbar={calls}
-            current={view === 'chat' ? selected : undefined}
-            inCalendar={view === 'calendar'}
-            showCalendar={!sidebar || term ? showCalendar : undefined}
-          />
+          <ErrorBoundary resetKey={project?.id}>
+            <TeamLive
+              session={session}
+              error={error}
+              screen={meeting}
+              setScreen={setMeeting}
+              toolbar={calls}
+              current={view === 'chat' ? selected : undefined}
+              inCalendar={view === 'calendar'}
+              showCalendar={!sidebar || term ? showCalendar : undefined}
+            />
+          </ErrorBoundary>
         )}
         {portfolio.filter(item=>item.ringing && item.project_id!==projectId).map(item=>
           <div className="tm-disabled" key={item.project_id}>{t('Incoming call','会议来电')} · {item.name}
@@ -727,6 +735,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
                   </button>
                 </div>
               ))}
+            <ErrorBoundary resetKey={[project.id, view, route?.id, selected?.id].join('/')}>
             {intro && !manual && !data?.bots.length && !codexAvailable ? (
               <div className="tm-page"><EnableCodex enable={props.enableCodex} /></div>
             ) : intro ? (
@@ -793,6 +802,7 @@ function Workspace(props: WorkspaceProps & Drafts & { project?: Project }) {
             ) : (
               <Overview session={session} name={project.name} showBrief={route?.id === 'brief'} />
             )}
+            </ErrorBoundary>
           </>
         )}
         {!project && <footer className="tm-start-footer">{settingsButton}</footer>}

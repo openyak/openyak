@@ -157,9 +157,9 @@ test('runtime approvals survive reload, never revive after cancellation, accept 
 })
 
 test('desktop requests cannot impersonate workers or the local access channel', () => {
-  for (const method of ['team.snapshot', 'goal.create', 'dialog.send', 'chat.history', 'project.managed'])
+  for (const method of ['team.snapshot', 'goal.create', 'dialog.send', 'team.history', 'project.managed'])
     assert.doesNotThrow(() => checkRendererMethod(method, {}))
-  for (const method of ['permission.respond', 'team.action', 'runtime.request.closed'])
+  for (const method of ['permission.respond', 'team.action', 'runtime.request.closed', 'chat.history', 'task.delete', 'agent.set_config'])
     assert.throws(() => checkRendererMethod(method, {}))
   assert.throws(() => checkRendererMethod('dialog.send', { source: 'external' }))
   assert.throws(() => checkRendererMethod('goal.create', { client_id: 'external:xx' }))

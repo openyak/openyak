@@ -2,6 +2,7 @@ import { t } from './locale'
 import { useCallback, useEffect, useState } from 'react'
 import type {
   Agent,
+  CoreState,
   AgentId,
   ElicitationRequest,
   ElicitationResponse,
@@ -66,10 +67,10 @@ function readEnabled(): Record<AgentId, boolean> {
 
 // Requests may belong to a different project. Keep them alive across project
 // switches and let the workspace match them to the appropriate Bot.
-function useRuntimeRequests(): RuntimeRequests & { exit: string | null } {
+function useRuntimeRequests(): RuntimeRequests & { core: CoreState } {
   const [permissions, setPermissions] = useState<PendingPermission[]>([])
   const [elicitations, setElicitations] = useState<PendingElicitation[]>([])
-  const [exit, setExit] = useState<string | null>(null)
+  const [core, setCore] = useState<CoreState>({ status: 'starting' })
   useEffect(() => {
     const offNotification = window.openyak.onNotification((event) => {
       if (event.method !== 'runtime.request.closed') return
@@ -89,23 +90,31 @@ function useRuntimeRequests(): RuntimeRequests & { exit: string | null } {
           setElicitations((items) => [...items, { request, resolve }])
         }),
     )
-    const offExit = window.openyak.onCoreExited(() => {
+    let heard = false
+    const offCore = window.openyak.onCoreState((state) => {
+      heard = true
+      setCore(state)
+      if (state.status === 'running') return
       setPermissions([])
       setElicitations([])
-      setExit(t('The local service stopped. Restart OpenYak.', '本机服务已停止，请重新启动 OpenYak。'))
+    })
+    // Core can fail before this window is listening.
+    void window.openyak.coreState().then((state) => {
+      if (!heard) setCore(state)
     })
     return () => {
       offNotification()
       offPermission()
       offElicitation()
-      offExit()
+      heard = true
+      offCore()
     }
   }, [])
 
   return {
     permissions,
     elicitations,
-    exit,
+    core,
     onPermission(pending, option) {
       pending.resolve({ option_id: option })
       setPermissions((items) => items.filter((item) => item !== pending))
@@ -115,6 +124,19 @@ function useRuntimeRequests(): RuntimeRequests & { exit: string | null } {
       setElicitations((items) => items.filter((item) => item !== pending))
     },
   }
+}
+
+function ServiceNotice({ core }: { core: CoreState }) {
+  if (core.status === 'restarting')
+    return <>{t('Reconnecting to the local service. Your saved work is safe.', '正在重新连接本机服务，已保存的内容不受影响。')}</>
+  return (
+    <>
+      {t('The local service has stopped.', '本机服务已停止。')}{' '}
+      <button className="tm-link" onClick={() => void window.openyak.restartCore()}>{t('Restart', '重新启动')}</button>
+      <button className="tm-link" onClick={() => void window.openyak.showLogs()}>{t('Show logs', '查看日志')}</button>
+      {core.detail && <details><summary>{t('Details', '详细信息')}</summary>{core.detail}</details>}
+    </>
+  )
 }
 
 export function App() {
@@ -131,7 +153,7 @@ export function App() {
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const report = useCallback((err: unknown) => setError(errorText(err)), [])
-  const { exit, ...runtime } = useRuntimeRequests()
+  const { core, ...runtime } = useRuntimeRequests()
   const portfolio = useTeamPortfolio(projects ?? [], report)
   // Only project ids are restorable. A removed project or a legacy view name
   // falls back to the first available project, never to a new conversation.
@@ -143,13 +165,14 @@ export function App() {
     available.find((agent) => agent.available)?.id ??
     'codex'
 
-  useEffect(() => {
+  const load = useCallback(() => {
     let active = true
     void Promise.all([request<Project[]>('project.list'), request<Agent[]>('agent.list')])
       .then(([list, providers]) => {
         if (!active) return
         setProjects(list)
         setAgents(providers)
+        setError(null)
       })
       .catch((err) => {
         if (active) report(err)
@@ -158,6 +181,16 @@ export function App() {
       active = false
     }
   }, [report])
+  useEffect(load, [load])
+  // Core kept everything it had saved. Read it again from the new process.
+  useEffect(() => window.openyak.onNotification(({ method }) => {
+    if (method === 'core.restarted') load()
+  }), [load])
+  // A first start that failed leaves nothing on screen to refresh.
+  const ready = core.status === 'running'
+  useEffect(() => {
+    if (ready && !projects) return load()
+  }, [ready, projects, load])
 
   useEffect(() => {
     if (projects !== null) remember(PROJECT_KEY, projectId)
@@ -185,18 +218,17 @@ export function App() {
     void window.openyak.setTheme(theme).catch(report)
   }, [theme, report])
 
+  const service = core.status === 'restarting' || core.status === 'stopped' ? <ServiceNotice core={core} /> : null
   if (!projects) {
     return (
       <main className="tm-shell">
         <div className="tm-intro">
-          {exit || error ? (
+          {service ? <div role="alert">{service}</div> : error ? (
             <>
-              <p role="alert">{exit ?? error}</p>
-              {!exit && (
-                <button className="tm-action" onClick={() => window.location.reload()}>
-                  {t('Reload', '重新加载')}
-                </button>
-              )}
+              <p role="alert">{error}</p>
+              <button className="tm-action" onClick={() => window.location.reload()}>
+                {t('Reload', '重新加载')}
+              </button>
             </>
           ) : (
             <p role="status">{t('Loading projects…', '正在读取项目…')}</p>
@@ -226,8 +258,8 @@ export function App() {
         projectId={projectId}
         agents={available}
         defaultProvider={defaultProvider}
-        notice={exit ?? error}
-        onClearError={exit ? undefined : () => setError(null)}
+        notice={service ?? error}
+        onClearError={service ? undefined : () => setError(null)}
         onProject={select}
         onCreated={(created) => {
           setProjects([...projects, created])

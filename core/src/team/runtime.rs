@@ -133,6 +133,13 @@ pub fn stage(ctx: &Ctx, task: &str, p: Value) -> Result<()> {
         is_internal(task),
         tr("Only team tasks can use this tool.", "只允许团队执行调用")
     );
+    let (team, attempt) = {
+        let c = ctx.store.conn.lock().unwrap();
+        let team = load(&c, &owner(&c, task)?)?;
+        let attempt = team.active_task(task)?.clone();
+        (team, attempt)
+    };
+    delivery::check_evidence(&data_root(ctx)?, &team, &attempt, &p)?;
     let mut c = ctx.store.conn.lock().unwrap();
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut t = load(&tx, &owner(&tx, task)?)?;
@@ -260,15 +267,19 @@ fn finish(ctx: &Ctx, task: &str, params: &Value) -> Result<()> {
         delivery::capture(&data_root(ctx)?, &team, a, &pending)
     })();
     change(ctx, &id, |c, t| {
+        let usage = spent(message, params);
         let Ok(a) = t.active_task(task).cloned() else {
-            return Ok(((), false));
+            // Stopped, timed out or replaced. What it used still counts.
+            let attempt = t
+                .attempts
+                .iter_mut()
+                .find(|a| a.task_id.as_deref() == Some(task) && !a.live() && a.usage.is_null());
+            let counted = attempt.filter(|_| usage.is_object());
+            return Ok(((), counted.map(|a| a.usage = usage).is_some()));
         };
         let attempt = t.attempts.iter_mut().find(|v| v.id == a.id).unwrap();
         attempt.stop("done", "");
-        attempt.usage = message
-            .usage
-            .clone()
-            .unwrap_or_else(|| params["_meta"]["usage"].clone());
+        attempt.usage = usage;
         let mut next = t.clone();
         // An approval cannot cover changed bytes. Use the normal bounded
         // rework path so the owner can resubmit without manual reassignment.
@@ -300,6 +311,30 @@ fn finish(ctx: &Ctx, task: &str, params: &Value) -> Result<()> {
     Ok(())
 }
 
+/// A failed or stopped run has no final usage, only what it reported on the way.
+pub(super) fn spent(message: &TaskMessage, params: &Value) -> Value {
+    let last = || {
+        message.parts.iter().rev().find_map(|part| match part {
+            Part::Event { kind, data } if kind == "usage.updated" => ["turnUsage", "usage"]
+                .iter()
+                .find_map(|key| data.get(key).filter(|value| value.is_object()))
+                .cloned(),
+            _ => None,
+        })
+    };
+    message
+        .usage
+        .clone()
+        .or_else(|| {
+            params["_meta"]
+                .get("usage")
+                .filter(|u| u.is_object())
+                .cloned()
+        })
+        .or_else(last)
+        .unwrap_or_default()
+}
+
 impl Team {
     fn budget(&self, id: &str, bot: &Bot) -> Result<()> {
         let g = self.goal(id)?;
@@ -320,12 +355,20 @@ impl Team {
                 "成员已达到该目标的调用上限"
             )
         );
-        let elapsed: i64 = attempts.filter_map(elapsed).sum();
+        let elapsed: i64 = attempts.clone().filter_map(elapsed).sum();
         ensure!(
             elapsed < self.settings.max_minutes * 60_000,
             tr(
                 "This goal has reached its total time limit.",
                 "目标已达到累计运行时长上限"
+            )
+        );
+        let tokens: u64 = attempts.map(Attempt::tokens).sum();
+        ensure!(
+            self.settings.max_ktokens == 0 || tokens < self.settings.max_ktokens * 1000,
+            tr(
+                "This goal has reached its token limit.",
+                "目标已达到 token 用量上限"
             )
         );
         Ok(())
@@ -703,6 +746,7 @@ fn run_project(ctx: &Arc<Ctx>, id: &str) -> Result<()> {
 }
 
 pub fn start(ctx: &Arc<Ctx>) -> Result<()> {
+    cleanup::sweep(&data_root(ctx)?);
     // A queued command hasn't run. An interrupted worker may already have made
     // changes, so its owner must verify the side effects before retrying.
     for id in due(ctx)? {

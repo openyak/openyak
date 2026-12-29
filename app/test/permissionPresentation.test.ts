@@ -69,3 +69,28 @@ test('no persistent grant is preselected; explicit cancel stays separate', () =>
   assert.equal(model.cancelOptionId, 'cancel')
   assert.equal(model.options.length, 1)
 })
+
+test('every phrase the adapters write is translated, provider text and file names are kept', () => {
+  const decisions = ['accept', 'acceptForSession', 'decline', 'cancel',
+    { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['pnpm', 'test'] } },
+    { applyNetworkPolicyAmendment: { network_policy_amendment: { host: 'example.com', action: 'allow' } } },
+    { applyNetworkPolicyAmendment: { network_policy_amendment: { host: 'example.com', action: 'deny' } } },
+    { futureGrant: {} }]
+  const command = 'item/commandExecution/requestApproval', files = 'item/fileChange/requestApproval'
+  const approvals = [
+    codexApproval(command, { availableDecisions: decisions }, undefined),
+    codexApproval(command, { kind: 'writeStdin' }, undefined),
+    codexApproval(command, { networkApprovalContext: { host: 'example.com' } }, undefined),
+    codexApproval(files, {}, undefined),
+    codexApproval(files, { changes: [{ path: 'a/report.md' }] }, undefined),
+    codexApproval(files, { changes: [{ path: 'a.md' }, { path: 'b.md' }] }, undefined),
+    { title: 'Allow Write?', options: [{ id: 'allow', label: 'Allow once', kind: 'allow_once' }, { id: 'deny', label: 'Decline', kind: 'reject_once' }] },
+  ]
+  for (const approval of approvals) {
+    const model = permissionPresentation(request(approval))
+    for (const text of [model.title, model.cancelLabel, ...model.options.flatMap(option => [option.label, option.description ?? '中'])])
+      assert.match(text, /\p{Script=Han}/u)
+  }
+  assert.equal(permissionPresentation(request(approvals[4])).title, '允许修改 report.md 吗？')
+  assert.equal(permissionPresentation(request({ title: 'Deploy $& now?' })).title, 'Deploy $& now?')
+})

@@ -113,7 +113,7 @@ impl Team {
         let mut next = vec![];
         let mut ring = false;
         for c in &mut self.calls {
-            if !c.due().is_some_and(|d| d <= time.timestamp_millis()) {
+            if c.due().is_none_or(|d| d > time.timestamp_millis()) {
                 continue;
             }
             changed = true;

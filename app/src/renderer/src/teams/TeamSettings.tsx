@@ -10,6 +10,7 @@ const numeric = localizedTable(() => [
   ['concurrency', t('Concurrent runs', '同时执行数'), 1, 6],
   ['max_turns', t('Max runs per goal', '每个目标的调用上限'), 1, 100],
   ['max_minutes', t('Time limit (minutes)', '运行时间上限（分钟）'), 1, 1440],
+  ['max_ktokens', t('Token limit per goal (thousands, 0 = none)', '每个目标的 token 上限（千，0 为不限）'), 0, 100000],
   ['max_rework', t('Automatic revisions', '自动返工次数'), 0, 5],
   ['max_depth', t('Delegation depth', '委派层数'), 1, 8],
 ] as const)
@@ -224,7 +225,7 @@ export function TeamConfig({
               </label>
             ))}
           </div>
-          <p className="tm-sub">{t('Members can have individual limits. Runs count against the signed-in account’s quota.', '成员可单独设置调用上限。运行会使用本机登录账号的额度。')}</p>
+          <p className="tm-sub">{t('Members can have individual limits. Runs count against the signed-in account’s quota.', '成员可单独设置调用上限。运行会使用本机登录账号的额度。')}{' '}{t('Limits are checked before each run starts. Tokens read again from the cache are not counted.', '每次运行开始前会检查上限。从缓存重复读取的 token 不计入。')}</p>
         </details>
         <div className="tm-actions end">
           {saved && (

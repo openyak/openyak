@@ -16,6 +16,9 @@ restate the Codex system prompt.
 
 ## Renderer behavior
 
+> The transcript, command palette and artifact items below describe the former task
+> interface, which was removed. Settings still uses the App Server inventory.
+
 - Slash commands and `$skill` entries come from ACP command events and are stored by
   core with the Task. Typing `/` or `$` opens the active agent's current list.
 - Completed ACP tool calls that declare edited files or resource links become artifact

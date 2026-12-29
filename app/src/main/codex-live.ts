@@ -75,6 +75,8 @@ function memberInstructions({ name, role }: LiveMember) {
 // Each participant has an isolated ephemeral thread, process and WebRTC transport.
 export class CodexLive {
   private sessions = new Map<string, LiveSession>()
+  private log: (text: string) => void
+  constructor(log: (text: string) => void = () => {}) { this.log = log }
 
   get active() {
     return this.sessions.size > 0
@@ -161,7 +163,8 @@ export class CodexLive {
         realtimeStartInstructions: prompt,
         realtimeEndInstructions: 'End the relay silently. Do not do any work.',
       })
-    } catch {
+    } catch (error) {
+      this.log(error instanceof Error ? error.message : String(error))
       fail()
     }
   }

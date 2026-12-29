@@ -23,6 +23,7 @@ function fixture() {
   const parts: unknown[] = []
   const sink: RuntimeSink = {
     part: (_, part) => parts.push(part),
+    output() {},
     event() {},
     config() {},
     request: async (name, params) => {
@@ -532,6 +533,15 @@ test('an acknowledged read-only proposal ends the host dialog without a second g
   const work = await stage({ ...team, proposals: false }, delivery, 'team_action')
   work.receive('item/completed', { turnId: 'turn', item })
   assert.equal((await work.finish(undefined, 'interrupted')).stopReason, 'cancelled')
+})
+
+test('Codex reports what this turn used, not what the whole thread used before', async () => {
+  const { receive, finish } = predictionFixture({ ...team, proposals: false } as typeof dialog)
+  const used = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens })
+  receive('thread/tokenUsage/updated', { tokenUsage: { total: used(9_100, 520), last: used(100, 20) } })
+  receive('thread/tokenUsage/updated', { threadId: 'child', tokenUsage: { total: used(1, 1), last: used(1, 1) } })
+  receive('thread/tokenUsage/updated', { tokenUsage: { total: used(9_400, 530), last: used(300, 10) } })
+  assert.deepEqual(object((await finish('Done'))._meta).usage, used(400, 30))
 })
 
 test('Codex separates the suggested follow-up from the visible reply in a single turn', async () => {

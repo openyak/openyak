@@ -1,4 +1,5 @@
 import { t } from '../locale'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown'
 import { ArrowBendUpRightIcon } from '@phosphor-icons/react/dist/csr/ArrowBendUpRight'
 import { DayBreak, Welcome } from './ChatHeading'
@@ -29,6 +30,7 @@ import { Avatar, BotOptions, Priority, Status, Picker } from './common'
 import { Report } from './Report'
 import { Delivery, DeliveryResult } from './Delivery'
 import { Decision, GoalControls, Progress, RuntimeInbox } from './TeamGoals'
+import { useOlderMessages } from './useOlderMessages'
 import { useVoiceInput } from './useVoiceInput'
 import { EnableCodex, InsertText, useConnection } from './StartChat'
 import { Proposal } from './Proposal'
@@ -221,17 +223,22 @@ export function TeamChat({
   const flow = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const lastTop = useRef(0)
+  const fromBottom = useRef(0)
   const [away, setAway] = useState(false)
   const client = useRef<{ key: string; id: string } | null>(null)
   const submitting = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
-  const messages = data.messages.filter((message) => message.bot_id === bot.id)
+  const older = useOlderMessages(data, bot.id, session.report)
+  const recent = data.messages.filter((message) => message.bot_id === bot.id)
+  // Core can archive messages while an older page is on its way.
+  const shown = new Set(recent.map((message) => message.id))
+  const messages = [...older.messages.filter((message) => !shown.has(message.id)), ...recent]
   const secretary = data.bots.find(b => b.system_role === 'secretary' && !b.paused && !b.archived)
-  const welcome = messages.length === 1 && messages[0].client_id?.startsWith('welcome:') && !assign
+  const welcome = messages.length === 1 && !older.more && messages[0].client_id?.startsWith('welcome:') && !assign
     ? messages[0].text.split('\n\n')
     : null
   const failures = latestFailures(messages)
-  const proposals = new Map(data.proposals.map((p) => [p.id, p]))
+  const proposals = new Map([...older.proposals, ...data.proposals].map((p) => [p.id, p]))
   const dialogs = data.attempts.filter(
     (a) =>
       a.bot_id === bot.id && a.kind === 'dialog' && !a.call && (a.status === 'running' || a.status === 'queued'),
@@ -330,6 +337,7 @@ export function TeamChat({
       if (!stick.current) {
         const gap = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
         setAway(gap > 100)
+        fromBottom.current = scroller.scrollHeight - scroller.scrollTop
         if (gap > 38) return
         stick.current = true
       }
@@ -343,6 +351,20 @@ export function TeamChat({
     follow()
     return () => observer.disconnect()
   }, [])
+
+  const loadOlder = () => {
+    if (!older.more || older.loading) return
+    stick.current = false
+    void older.load()
+  }
+  const oldest = messages[0]?.id
+  // Rows added or removed above the reader must not move what they are reading.
+  useLayoutEffect(() => {
+    const el = transcript.current
+    if (!el || stick.current) return
+    el.scrollTop = el.scrollHeight - fromBottom.current
+    lastTop.current = el.scrollTop
+  }, [oldest])
 
   const reply = !assign && running && (running.goal_id ?? '') === (current?.id ?? '') ? running : undefined
   const work =
@@ -500,7 +522,9 @@ export function TeamChat({
             if (gap < 38) stick.current = true
             else if (el.scrollTop < lastTop.current - 0.5) stick.current = false
             lastTop.current = el.scrollTop
+            fromBottom.current = el.scrollHeight - el.scrollTop
             setAway(!stick.current && gap > 100)
+            if (!stick.current && el.scrollTop < 300) loadOlder()
           }}
         >
           <div className="tm-flow" ref={flow}>
@@ -516,6 +540,11 @@ export function TeamChat({
               <Welcome title={assign ? t(`What should ${bot.name} work on?`, `交给${bot.name}什么任务？`) : t(`Chat with ${bot.name}`, `和${bot.name}聊聊`)}>
                 {bot.brief}
               </Welcome>
+            )}
+            {older.more && (
+              <button type="button" className="tm-link tm-older" disabled={older.loading} onClick={loadOlder}>
+                {older.loading ? t('Loading…', '正在读取…') : t('Earlier messages', '更早的消息')}
+              </button>
             )}
             {conversation.map((message,index) => {
               const invitation=message.role==='bot' && message.client_id && data.calls?.find(c=>c.invitation_id===message.client_id && c.organizer_id===bot.id)
@@ -533,6 +562,7 @@ export function TeamChat({
                   className={`tm-message ${message.role}`}
                 >
                   <div className="tm-message-body">
+                    <ErrorBoundary resetKey={message.text} fallback={<div className="tm-text">{String(message.text)}</div>}>
                     {isTeamUpdate(message) && (
                       <div className="tm-report-label">
                         {message.client_id?.startsWith('schedule:') && message.client_id.endsWith(':once')
@@ -617,6 +647,7 @@ export function TeamChat({
                     )}
                     {invitation && <CalendarReceipt call={invitation} session={session}/>}
                     {proposal && <Proposal session={session} proposal={proposal} onAssigned={selectTarget} />}
+                    </ErrorBoundary>
                     <MessageTools text={receipt && linked.result ? linked.result : message.text} time={message.created_at} report={session.report} />
                   </div>
                 </article>

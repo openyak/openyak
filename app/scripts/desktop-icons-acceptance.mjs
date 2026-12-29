@@ -42,7 +42,7 @@ try {
     assert.deepEqual(state.scales, [1, 2])
     assert.ok(state.bounds.width > 0 && state.bounds.height > 0, 'Real menu bar item must be installed')
   }
-  assert.deepEqual(state.menu, ['Open OpenYak', '', 'Quit OpenYak'])
+  assert.deepEqual(state.menu, ['Open OpenYak', 'Show Logs', '', 'Quit OpenYak'])
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide())
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false)
   await application.evaluate((_, file) => { const { desktop } = process.getBuiltinModule('module').createRequire(file)(file); desktop.menu.items[0].click() }, fixturePath)

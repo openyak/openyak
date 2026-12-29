@@ -1,5 +1,9 @@
-// Build a self-contained, locally signed Apple Silicon alpha. Workers, Codex
-// and the Rust sidecar need real paths, so the resource tree stays unpacked.
+// Build a self-contained Apple Silicon alpha. Workers, Codex and the Rust
+// sidecar need real paths, so the resource tree stays unpacked.
+//
+// The default is an ad hoc signature that works on this Mac. To distribute,
+// set OPENYAK_SIGN_IDENTITY to a Developer ID Application identity and pass
+// --notarize, which sends the app and disk image to Apple through `asc`.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import console from 'node:console'
@@ -30,6 +34,49 @@ const resources = join(contents, 'Resources')
 const app = join(resources, 'app')
 const electron = join(root, 'node_modules/electron/dist')
 const run = (cmd, args, env = {}) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...env } })
+
+const identity = process.env.OPENYAK_SIGN_IDENTITY || '-'
+const notarized = process.argv.includes('--notarize')
+assert(!notarized || identity !== '-', 'Set OPENYAK_SIGN_IDENTITY to a Developer ID Application identity.')
+
+function sign(path, entitled = false) {
+  // Apple requires a trusted timestamp and the hardened runtime.
+  const hardened = identity === '-' ? ['--timestamp=none'] : ['--timestamp', '--options', 'runtime']
+  run('codesign', ['--force', '--sign', identity, ...hardened,
+    ...(entitled ? ['--entitlements', join(root, 'app/scripts/entitlements.plist')] : []), path])
+}
+
+// Sign nested code before the code that contains it. The Codex files keep
+// OpenAI's own signature: replacing it would drop their entitlements.
+function signBundle() {
+  const frameworks = join(contents, 'Frameworks')
+  for (const file of readdirSync(frameworks).filter(f => f.endsWith('.framework'))) {
+    const current = join(frameworks, file, 'Versions/A')
+    for (const dir of ['Libraries', 'Helpers', 'Resources']) {
+      if (!existsSync(join(current, dir))) continue
+      for (const item of readdirSync(join(current, dir)))
+        if (item === 'ShipIt' || (dir !== 'Resources' && !item.endsWith('.json'))) sign(join(current, dir, item))
+    }
+    sign(join(frameworks, file))
+  }
+  for (const file of readdirSync(frameworks).filter(f => f.endsWith('.app'))) sign(join(frameworks, file), true)
+  sign(join(resources, 'openyak-core'))
+  sign(bundle, true)
+  run('codesign', ['--verify', '--deep', '--strict', bundle])
+}
+
+function notarize(file) {
+  const out = execFileSync('asc', ['notarization', 'submit', '--file', file, '--wait', '--output', 'json'], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  console.log(out.trim())
+  assert.match(out, /"status"\s*:\s*"Accepted"/, 'Apple did not accept ' + basename(file))
+}
+
+function staple(path) {
+  run('xcrun', ['stapler', 'staple', path])
+  run('xcrun', ['stapler', 'validate', path])
+}
 
 function compile() {
   const flags = ['--remap-path-prefix=' + homedir() + '=/build', '--remap-path-prefix=' + root + '=/openyak']
@@ -73,8 +120,8 @@ function runtimeDependencies() {
       if (id !== '@openai/codex' || dep.endsWith('-darwin-arm64')) include(dir, dep, true)
     }
   }
-  for (const id of ['@agentclientprotocol/codex-acp', '@modelcontextprotocol/sdk', '@openai/codex',
-    '@openai/codex-darwin-arm64', '@playwright/mcp', 'playwright', 'mammoth', 'saxes', 'yauzl', 'zod']) include(join(root, 'app'), id)
+  for (const id of ['@modelcontextprotocol/sdk', '@openai/codex',
+    '@openai/codex-darwin-arm64', '@playwright/mcp', 'playwright', 'saxes', 'yauzl', 'zod']) include(join(root, 'app'), id)
   console.log('Included', visited.size, 'runtime packages.')
 }
 
@@ -128,15 +175,16 @@ function assemble() {
   const cliVersion = execFileSync(process.execPath, [liveCli, '--version'], { encoding: 'utf8' }).trim()
   assert.equal(cliVersion, 'codex-cli ' + json(join(root, 'app/package.json')).dependencies['@openai/codex'])
   console.log('Bundled Live client:', cliVersion)
-  const scan = spawnSync('grep', ['-arlF', homedir() + '/', resources], {
+  // Codex is copied as published. Its builder's own paths match on CI, where
+  // both machines use the same account name.
+  const scan = spawnSync('grep', ['-arlF', '--exclude-dir=codex-darwin-arm64', homedir() + '/', resources], {
     encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
   })
   assert.equal(scan.status, 1, 'Home directory found or scan failed: ' + (scan.stdout || scan.stderr))
   const privateFiles = execFileSync('find', [resources, '(', '-name', 'auth.json', '-o', '-name', '.env*',
     '-o', '-name', '*.sqlite*', '-o', '-name', 'session_token.json', '-o', '-name', '*.db', ')', '-print'])
   assert.equal(privateFiles.length, 0, 'Unexpected local data: ' + privateFiles.toString())
-  run('codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', bundle])
-  run('codesign', ['--verify', '--deep', '--strict', bundle])
+  signBundle()
 }
 
 async function archive() {
@@ -144,11 +192,26 @@ async function archive() {
   const zip = prefix + '.zip'
   const built = join(destination, 'OpenYak.app')
   const image = join(stage, 'image')
+  const pack = () => run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, join(stage, zip)])
+  pack()
+  if (notarized) {
+    notarize(join(stage, zip))
+    // The archives must contain the ticket, so the app also opens offline.
+    staple(bundle)
+    rmSync(join(stage, zip))
+    pack()
+  }
   mkdirSync(image)
   run('ditto', ['--noextattr', '--noqtn', '--norsrc', bundle, join(image, 'OpenYak.app')])
   symlinkSync('/Applications', join(image, 'Applications'))
-  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, join(stage, zip)])
   run('hdiutil', ['create', '-volname', name + ' ' + version, '-srcfolder', image, '-format', 'UDZO', '-o', join(stage, dmg)])
+  if (identity !== '-') run('codesign', ['--sign', identity, '--timestamp', join(stage, dmg)])
+  if (notarized) {
+    notarize(join(stage, dmg))
+    staple(join(stage, dmg))
+    run('spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle])
+    run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=2', join(stage, dmg)])
+  }
   run('hdiutil', ['verify', join(stage, dmg)])
   const sums = []
   for (const file of [dmg, zip]) {
@@ -164,7 +227,7 @@ async function archive() {
   }
   renameSync(bundle, built)
   for (const file of [dmg, zip]) renameSync(join(stage, file), join(release, file))
-  console.log('Signed bundle:', built)
+  console.log(notarized ? 'Notarized bundle:' : 'Signed bundle:', built)
   writeFileSync(join(release, 'SHA256SUMS'), sums.join('\n') + '\n')
   console.log(sums.join('\n'))
 }

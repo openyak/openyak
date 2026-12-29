@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { t } from './locale'
 import type { Components } from 'react-markdown'
 import { IconCheck, IconClose, IconCopy, IconWarning } from './icons'
 import {
@@ -22,19 +23,17 @@ import {
   inlineDiagramStyle,
 } from './diagramPresentation'
 import { codeBlockPresentation, type CodeBlockPresentation } from './markdownPresentation'
-import type { ProjectFileReference, ResolvedProjectFile } from '../../shared/protocol'
-import { inlineFileReference, markdownFileReference } from './fileReferencePresentation'
+import type { ProjectFileReference } from '../../shared/protocol'
+import { markdownFileReference } from './fileReferencePresentation'
 
 interface ProjectFileReferenceContextValue {
-  taskId: string | null
-  resolveFile?: (path: string) => string | undefined
+  resolveFile: (path: string) => string | undefined
   onOpen: (reference: ProjectFileReference) => void
 }
 
 const ProjectFileReferenceContext = createContext<ProjectFileReferenceContextValue | null>(null)
 
 export function ProjectFileReferenceProvider({
-  taskId,
   resolveFile,
   onOpen,
   children,
@@ -42,8 +41,8 @@ export function ProjectFileReferenceProvider({
   children: ReactNode
 }) {
   const value = useMemo(
-    () => (taskId || resolveFile ? { taskId, resolveFile, onOpen } : null),
-    [onOpen, taskId, resolveFile],
+    () => ({ resolveFile, onOpen }),
+    [onOpen, resolveFile],
   )
   return (
     <ProjectFileReferenceContext.Provider value={value}>
@@ -68,13 +67,13 @@ function MarkdownFileLink({
     )
   }
   // A team report resolves links only against its own delivery manifest.
-  const file = context?.resolveFile?.(reference.path)
-  if (context?.resolveFile && !file) return <span>{children}</span>
+  const file = context?.resolveFile(reference.path)
+  if (context && !file) return <span>{children}</span>
   return (
     <a
       {...props}
       href={href}
-      title={file ? `预览 ${file}` : props.title}
+      title={file ? t(`Preview ${file}`, `预览 ${file}`) : props.title}
       className={`${props.className ?? ''} md-file-link`.trim()}
       aria-disabled={!context}
       onClick={(event) => {
@@ -89,47 +88,12 @@ function MarkdownFileLink({
 
 function MarkdownInlineCode({ children, className, ...props }: React.ComponentPropsWithoutRef<'code'>) {
   const context = useContext(ProjectFileReferenceContext)
-  const element = useRef<HTMLElement>(null)
-  const text = typeof children === 'string' ? children.replace(/\n$/, '') : ''
-  const candidate = inlineFileReference(text)
-  const taskId = context?.taskId
-  const candidatePath = candidate?.path
-  const candidateLine = candidate?.line
-  const candidateColumn = candidate?.column
-  const lookupKey = taskId && candidatePath
-    ? `${taskId}\0${candidatePath}\0${candidateLine ?? ''}\0${candidateColumn ?? ''}`
-    : null
-  const [resolution, setResolution] = useState<{
-    key: string
-    file: ResolvedProjectFile | null
-  } | null>(null)
-  const resolved = resolution?.key === lookupKey ? resolution.file : null
-
-  useEffect(() => {
-    let current = true
-    if (!taskId || !candidatePath || !lookupKey || element.current?.closest('pre')) {
-      return () => { current = false }
-    }
-    void window.openyak.resolveProjectFile(taskId, {
-      path: candidatePath,
-      ...(candidateLine ? { line: candidateLine } : {}),
-      ...(candidateColumn ? { column: candidateColumn } : {}),
-    })
-      .then((file) => {
-        if (current) setResolution({ key: lookupKey, file })
-      })
-      .catch(() => {
-        if (current) setResolution({ key: lookupKey, file: null })
-      })
-    return () => { current = false }
-  }, [candidateColumn, candidateLine, candidatePath, lookupKey, taskId])
-
-  if (context?.resolveFile && typeof children === 'string' && !children.includes('\n')) {
+  if (context && typeof children === 'string' && !children.includes('\n')) {
     const path = markdownFileReference(children)?.path
     const file = path && context.resolveFile(path)
     if (file) {
       return (
-        <button type="button" className="md-inline-file" title={`预览 ${file}`}
+        <button type="button" className="md-inline-file" title={t(`Preview ${file}`, `预览 ${file}`)}
           onClick={() => context.onOpen({ path: file })}>
           {children}
         </button>
@@ -137,20 +101,7 @@ function MarkdownInlineCode({ children, className, ...props }: React.ComponentPr
     }
   }
 
-  if (resolved && context && candidate) {
-    const location = `${resolved.relativePath}${resolved.line ? `:${resolved.line}` : ''}${resolved.column ? `:${resolved.column}` : ''}`
-    return (
-      <button
-        type="button"
-        className="md-inline-file"
-        title={`Open ${location}`}
-        onClick={() => context.onOpen(candidate)}
-      >
-        {children}
-      </button>
-    )
-  }
-  return <code {...props} ref={element} className={className}>{children}</code>
+  return <code {...props} className={className}>{children}</code>
 }
 
 type HastNode = {
@@ -221,8 +172,8 @@ function ClipboardButton({ value, className = '' }: { value: string; className?:
       type="button"
       className={`markdown-block-action ${className}`.trim()}
       onClick={() => void copy()}
-      aria-label={copied ? 'Copied' : 'Copy code'}
-      title={copied ? 'Copied' : 'Copy code'}
+      aria-label={copied ? t('Copied', '已复制') : t('Copy code', '复制代码')}
+      title={copied ? t('Copied', '已复制') : t('Copy code', '复制代码')}
     >
       {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
     </button>
@@ -346,7 +297,7 @@ function DiagramSvg({
     <div
       className={`mermaid-svg ${className}`.trim()}
       style={style}
-      aria-label="Rendered Mermaid diagram"
+      aria-label={t('Diagram', '图表')}
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   )
@@ -405,10 +356,10 @@ function MermaidFullscreen({
 
   const downloadLabel =
     saveState === 'saved'
-      ? 'Diagram saved'
+      ? t('Diagram saved', '图表已保存')
       : saveState === 'error'
-        ? 'Couldn’t save diagram'
-        : 'Download diagram'
+        ? t('Couldn’t save diagram', '图表保存失败')
+        : t('Download diagram', '下载图表')
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return
@@ -444,7 +395,7 @@ function MermaidFullscreen({
   }
 
   return createPortal(
-    <div className="mermaid-modal" role="dialog" aria-modal="true" aria-label="Diagram preview">
+    <div className="mermaid-modal" role="dialog" aria-modal="true" aria-label={t('Diagram preview', '图表预览')}>
       <div className="mermaid-modal-actions">
         <button
           type="button"
@@ -466,8 +417,8 @@ function MermaidFullscreen({
           type="button"
           className="mermaid-modal-action"
           onClick={onClose}
-          aria-label="Close diagram"
-          title="Close diagram"
+          aria-label={t('Close diagram', '关闭图表')}
+          title={t('Close diagram', '关闭图表')}
         >
           <IconClose size={18} />
         </button>
@@ -478,7 +429,7 @@ function MermaidFullscreen({
         onPointerMove={moveDrag}
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
-        aria-label="Draggable diagram canvas"
+        aria-label={t('Diagram. Drag to move.', '图表，可拖动')}
       >
         <div className="mermaid-modal-stage">
           <div
@@ -491,12 +442,12 @@ function MermaidFullscreen({
           </div>
         </div>
       </div>
-      <div className="mermaid-zoom" aria-label="Diagram zoom controls">
+      <div className="mermaid-zoom" aria-label={t('Zoom', '缩放')}>
         <button
           type="button"
           onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}
           disabled={zoom <= 0.5}
-          aria-label="Zoom out"
+          aria-label={t('Zoom out', '缩小')}
         >
           −
         </button>
@@ -505,7 +456,7 @@ function MermaidFullscreen({
           type="button"
           onClick={() => setZoom((value) => Math.min(2, value + 0.25))}
           disabled={zoom >= 2}
-          aria-label="Zoom in"
+          aria-label={t('Zoom in', '放大')}
         >
           +
         </button>
@@ -581,7 +532,7 @@ function MermaidDiagram({ source }: { source: string }) {
   if (error) {
     return (
       <div className="mermaid-error">
-        <div className="mermaid-error-title">Couldn’t render this diagram</div>
+        <div className="mermaid-error-title">{t('Couldn’t render this diagram', '无法显示这个图表')}</div>
         <CodeBlock source={source} presentation={codeBlockPresentation('language-mermaid')}>
           <pre>
             <code>{source}</code>
@@ -599,8 +550,8 @@ function MermaidDiagram({ source }: { source: string }) {
             type="button"
             className="markdown-block-action"
             onClick={() => setExpanded(true)}
-            aria-label="Open diagram"
-            title="Open diagram"
+            aria-label={t('Open diagram', '打开图表')}
+            title={t('Open diagram', '打开图表')}
           >
             <ArrowsOutSimple size={16} aria-hidden="true" />
           </button>
@@ -619,7 +570,7 @@ function MermaidDiagram({ source }: { source: string }) {
         )
       ) : (
         <div className="mermaid-loading" role="status">
-          Rendering diagram…
+          {t('Rendering diagram…', '正在绘制图表…')}
         </div>
       )}
       {expanded && <MermaidFullscreen svg={svg} source={source} onClose={() => setExpanded(false)} />}

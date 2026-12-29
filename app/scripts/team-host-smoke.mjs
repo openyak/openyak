@@ -77,7 +77,7 @@ try {
   assert.equal(status.goals.length, 1)
   assert.equal(status.goals[0].result, 'verified delivery')
   assert.equal(status.replies.find(item => item.request_id === 'q1')?.text, 'verified reply')
-  assert.deepEqual(await rpc('task.list', { project_id }), [])
+  await assert.rejects(rpc('task.list', { project_id }), /Unknown desktop request/)
   assert.equal((await rpc('team.snapshot', { project_id })).attempts.length, 2)
   // A new launch of this same profile must bring the tray instance forward.
   await exec(executablePath, args, { env, timeout: 12_000 })

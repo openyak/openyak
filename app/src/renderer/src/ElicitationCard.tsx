@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ElicitationRequest, ElicitationResponse } from '../../shared/protocol'
 import { IconHand } from './icons'
 import { elicitationFields } from './elicitationPresentation'
+import { t } from './locale'
 
 type FormValue = string | number | boolean | string[]
 
@@ -54,7 +55,7 @@ export function ElicitationCard({
       <div className="permission elicitation">
         <div className="permission-head">
           <IconHand size={15} />
-          <span>{agentName} wants to open a secure page</span>
+          <span>{t(`${agentName} wants to open a secure page`, `${agentName}想打开一个安全网页`)}</span>
         </div>
         <div className="permission-title">{request.message}</div>
         <div className="elicitation-url-host">{host}</div>
@@ -69,13 +70,13 @@ export function ElicitationCard({
                 .catch(() => onRespond({ action: 'cancel' }))
             }}
           >
-            Open page
+            {t('Open page', '打开网页')}
           </button>
           <button type="button" className="btn" onClick={() => onRespond({ action: 'decline' })}>
-            Not now
+            {t('Not now', '暂不')}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => onRespond({ action: 'cancel' })}>
-            Cancel
+            {t('Cancel', '取消')}
           </button>
         </div>
       </div>
@@ -92,7 +93,7 @@ export function ElicitationCard({
     >
       <div className="permission-head">
         <IconHand size={15} />
-        <span>{agentName} has a question</span>
+        <span>{t(`${agentName} has a question`, `${agentName}有个问题`)}</span>
       </div>
       <div className="permission-title">{request.message}</div>
       <div className="elicitation-fields">
@@ -100,7 +101,7 @@ export function ElicitationCard({
           <fieldset key={field.key} className="elicitation-field">
             <legend>
               {field.label}
-              {field.required && <span aria-label="required"> *</span>}
+              {field.required && <span aria-label={t('required', '必填')}> *</span>}
             </legend>
             {field.description && <div className="elicitation-description">{field.description}</div>}
             {field.kind === 'single-select' &&
@@ -150,7 +151,7 @@ export function ElicitationCard({
                   checked={values[field.key] === true}
                   onChange={(event) => setValue(field.key, event.target.checked)}
                 />
-                <span>Yes</span>
+                <span>{t('Yes', '是')}</span>
               </label>
             )}
             {field.kind === 'text' && (
@@ -182,13 +183,13 @@ export function ElicitationCard({
       </div>
       <div className="permission-actions">
         <button type="submit" className="btn btn-primary" disabled={missingRequired}>
-          Submit
+          {t('Submit', '提交')}
         </button>
         <button type="button" className="btn" onClick={() => onRespond({ action: 'decline' })}>
-          Skip
+          {t('Skip', '跳过')}
         </button>
         <button type="button" className="btn btn-ghost" onClick={() => onRespond({ action: 'cancel' })}>
-          Cancel
+          {t('Cancel', '取消')}
         </button>
       </div>
     </form>

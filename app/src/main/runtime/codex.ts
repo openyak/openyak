@@ -19,6 +19,15 @@ import {
 import type { Part } from '../../shared/protocol'
 
 const require = createRequire(import.meta.url)
+const outputLimit = 200_000
+/** The start says what ran and the end says how it finished. */
+export function clipOutput(text: string) {
+  if (text.length <= outputLimit) return text
+  const head = text.slice(0, outputLimit / 4), tail = text.slice(-outputLimit * 3 / 4)
+  // A cut can split an emoji. Core rejects JSON with half of one.
+  return `${head}\n… ${text.length - head.length - tail.length} characters omitted …\n${tail}`.toWellFormed()
+}
+
 export class CodexDriver implements NativeDriver {
   private rpc: JsonRpcProcess | null = null
   private threadId = ''
@@ -32,8 +41,11 @@ export class CodexDriver implements NativeDriver {
   private proposalCall?: string
   private preview = ''
   private previewKey = ''
+  private streaming?: { key: string; output?: string }
+  private streamTimer?: ReturnType<typeof setTimeout>
   private previewTimer?: ReturnType<typeof setTimeout>
-  private usage?: unknown
+  private usage?: ObjectValue
+  private usedBefore?: ObjectValue
   private models: ObjectValue[] = []
   private skills: ObjectValue[] = []
   private parts = new Map<string, Part>()
@@ -240,6 +252,7 @@ export class CodexDriver implements NativeDriver {
     this.structuredReply = this.team?.wantsPrediction === true
     this.parts.clear()
     this.usage = undefined
+    this.usedBefore = undefined
     this.turnId = ''
     this.cancelRequested = false
     const input = blocks.flatMap<ObjectValue>((b) =>
@@ -329,7 +342,8 @@ export class CodexDriver implements NativeDriver {
       tid = string(p.threadId)
     // The raw stream may include the suggestion. Only the parsed answer
     // belongs in the transcript and diagnostic log.
-    if (!this.structuredReply) this.sink.event('provider.raw', m, tid)
+    // Completed items repeat every delta, so deltas are not logged one by one.
+    if (!this.structuredReply && !/delta$/i.test(method)) this.sink.event('provider.raw', m, tid)
     if (method === 'skills/changed' && !this.team)
       void this.loadSkills().catch((error) =>
         this.sink.event('runtime.error', { message: String(error) }),
@@ -370,6 +384,7 @@ export class CodexDriver implements NativeDriver {
       }
     }
     if (tid && this.threadId && tid !== this.threadId) {
+      if (/delta$/i.test(method)) return
       this.sink.event(
         'agent.updated',
         {
@@ -390,6 +405,7 @@ export class CodexDriver implements NativeDriver {
         )
     }
     if (method === 'turn/completed') {
+      this.flushStream()
       const turn = object(p.turn),
         error = object(turn.error)
       if (turn.status === 'failed' || (this.team && !['completed', 'interrupted'].includes(string(turn.status))))
@@ -449,17 +465,20 @@ export class CodexDriver implements NativeDriver {
         message_id: key,
         ...(old && '_meta' in old ? { _meta: old._meta } : {}),
       }
-      this.put(key, part)
+      this.stream(key, part)
     }
     if (method === 'item/commandExecution/outputDelta') {
-      const key = string(p.itemId),
-        old = this.parts.get(key)
-      if (old?.type === 'tool_call')
-        this.put(key, { ...old, output: (old.output || '') + string(p.delta) })
+      const key = string(p.itemId)
+      if (this.parts.get(key)?.type === 'tool_call') this.stream(key, string(p.delta))
     }
     if (method === 'thread/tokenUsage/updated') {
-      this.usage = object(p.tokenUsage).total
-      this.sink.event('usage.updated', p)
+      // `total` covers the whole thread, which may be older than this turn.
+      const { total, last } = object(p.tokenUsage)
+      const minus = (a: ObjectValue, b: ObjectValue) => Object.fromEntries(
+        Object.entries(a).map(([key, n]) => [key, Number(n) - (Number(b[key]) || 0)]))
+      this.usedBefore ??= minus(object(total), object(last))
+      this.usage = minus(object(total), this.usedBefore)
+      this.sink.event('usage.updated', { ...p, turnUsage: this.usage })
     }
     if (method === 'turn/plan/updated') this.sink.event('plan.updated', p)
   }
@@ -475,18 +494,53 @@ export class CodexDriver implements NativeDriver {
     this.preview = text
     this.sink.event('team.reply', { text })
   }
+  // A long reply or a build log arrives as thousands of tiny deltas. Forward
+  // the first text at once and then at most every 50 ms. For a command, send
+  // only the new part of its output.
+  private stream(key: string, value: Part | string) {
+    if (this.streaming && this.streaming.key !== key) this.flushStream()
+    if (typeof value === 'string') {
+      const output = (this.streaming?.output ?? '') + value
+      this.streaming = { key, output: output.length > outputLimit ? output.slice(-outputLimit).toWellFormed() : output }
+    } else {
+      const changed = this.parts.get(key)?.type !== value.type
+      this.parts.set(key, value)
+      // The reply preview has its own pace and must not wait for this one.
+      if (!this.shared(key, value)) return
+      if (this.streamTimer && !changed) this.streaming = { key }
+      else this.sink.part(key, value)
+    }
+    this.streamTimer ??= setTimeout(() => this.flushStream(), 50)
+  }
+  private flushStream() {
+    const pending = this.streaming
+    clearTimeout(this.streamTimer)
+    this.streamTimer = undefined
+    this.streaming = undefined
+    if (!pending) return
+    const part = this.parts.get(pending.key)
+    if (pending.output !== undefined) this.sink.output(pending.key, pending.output)
+    else if (part) this.sink.part(pending.key, part)
+  }
   private put(key: string, part: Part) {
+    // A complete part replaces anything still waiting for it.
+    if (this.streaming?.key === key) this.streaming = undefined
+    else this.flushStream()
     this.parts.set(key, part)
+    if (this.shared(key, part)) this.sink.part(key, part)
+  }
+  /** Private commentary and structured replies never leave the worker as they are. */
+  private shared(key: string, part: Part) {
     if (this.team && !this.team.tools && part.type === 'text') {
-      if (object(part._meta?.codex).phase === 'commentary') return
+      if (object(part._meta?.codex).phase === 'commentary') return false
       if (this.team.canPreviewReply) {
         this.previewKey = key
         if (!this.preview) this.flushPreview()
         else this.previewTimer ??= setTimeout(() => this.flushPreview(), 30)
       }
-      if (this.structuredReply) return
+      return !this.structuredReply
     }
-    this.sink.part(key, part)
+    return true
   }
   private item(item: ObjectValue, done: boolean) {
     const id = string(item.id),
@@ -561,6 +615,9 @@ export class CodexDriver implements NativeDriver {
       this.sink.event('provider.unknown', { method: 'item', item })
       return
     }
+    // The output is shown on its own. Do not store it three times.
+    const details = { ...item }
+    delete details.aggregatedOutput
     const changes = array(item.changes)
     const imageData = string(item.result)
     const imageMime = imageData.startsWith('iVBORw0')
@@ -581,9 +638,9 @@ export class CodexDriver implements NativeDriver {
           : done
             ? 'completed'
             : 'in_progress',
-      output: string(item.aggregatedOutput) || string(item.text) || undefined,
-      raw_input: item,
-      raw_output: done ? item : undefined,
+      output: clipOutput(string(item.aggregatedOutput) || string(item.text)) || undefined,
+      raw_input: details,
+      raw_output: done ? details : undefined,
       ...(type === 'imageGeneration' && done && imageMime
         ? {
             content: [

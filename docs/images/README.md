@@ -73,8 +73,8 @@ cp "$screens/progress-dark.png" docs/images/project-team.png
 
 ## Historical task interface
 
-The next four screenshots document the previous UI. Its renderer is now built
-only for isolated compatibility tests.
+The next four screenshots document the previous UI, which is no longer in the
+repository.
 
 The four `*-dark.png` images are unmodified screenshots of the real OpenYak v2
 Electron GUI at 1440 × 960 CSS pixels, captured on macOS in dark mode. They are not
@@ -88,20 +88,6 @@ OpenYak data in a fresh temporary `OPENYAK_DATA_DIR`.
 | `providers-dark.png` | Actual runtime/model selector; availability varies by account |
 | `browser-dark.png` | Codex operating the local demo page through the shared browser, then user takeover |
 
-Reproduce from the repository root after `npm install` and `npm run build`:
-
-```bash
-node app/scripts/readme-screenshots.mjs
-```
-
-Requires local Codex authentication and Google Chrome. This is an opt-in live-agent
-run that can consume provider usage. The script verifies its isolated data directory,
-uses the real Dark appearance setting, serves the demo page on loopback, and only
-accepts narrowly scoped demo operations. It does not copy credentials or personal
-chats, alter screenshot pixels, or fabricate product DOM. Agent output may vary.
-
-Fixtures live in `app/test/fixtures/readme/`: `brief.md` supplies fictional metrics,
-and `dashboard.html` is hand-authored. The report is generated during the run.
 These images demonstrate the Codex path, not complete Claude or desktop-control
 acceptance. Inspect new captures before committing them.
 

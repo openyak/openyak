@@ -44,10 +44,39 @@ successful completion transaction links the archive to the goal. Unreferenced
 archives cannot automatically become the starting point of another goal.
 The main process verifies file hashes before export or isolated local preview.
 
+## Long-running projects
+
+Core keeps the active part of a project in one JSON document and reads it for every
+change. Older chat messages, finished chat runs and the run history of closed goals
+move to `team_archive` in the same transaction (see
+[archive.rs](../core/src/team/archive.rs)). `team.history` returns one page of older
+chat and `team.goal_history` the runs of one closed goal. Pending proposals and
+questions stay in the active part. A retried request finds its archived original,
+so it cannot run twice.
+
+A delivery includes build output and project dotfiles. It leaves out hidden private
+files, dependencies and links, and lists them in `omitted`. The delivery viewer shows
+that list. Deliveries made before this rule keep their original file set and hash.
+
+Deleting a project also removes its working copies, deliveries and Git worktree
+entries. A linked folder that belongs to the owner is never deleted.
+
+## Failure and diagnostics
+
+The main process restarts Core when it stops, with a growing delay. After six failed
+attempts it asks the owner to try again. Requests made during a restart wait for it.
+Requests already sent fail and are not repeated, since Core may have completed them.
+The renderer reads its state again after a restart. See
+[core-supervisor.ts](../app/src/main/core-supervisor.ts).
+
+A rendering error replaces only the affected message or view. Core, worker and
+renderer errors go to `logs/openyak.log` in the profile folder. Choose **Show Logs** in
+the menu bar item. Logs and crash dumps stay on the computer.
+
 ## Historical transcripts and ACP compatibility
 
-The original **Project → Task → Chat** renderer lives in an isolated test fixture.
-The desktop ships only the Bot workspace. Older transcripts remain in SQLite.
+The desktop has only the Bot workspace. The original **Project → Task → Chat**
+renderer was removed. Older transcripts remain in SQLite.
 The following diagrams describe the retained ACP path.
 
 ## Processes

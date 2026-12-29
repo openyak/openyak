@@ -29,6 +29,7 @@ const send = (value: unknown) => {
 }
 const sink: RuntimeSink = {
   part: (key, part) => send({ method: 'runtime.part', params: { key, part } }),
+  output: (key, delta) => send({ method: 'runtime.output', params: { key, delta } }),
   event: (type, data, sourceSessionId) =>
     send({
       method: 'runtime.event',

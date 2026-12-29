@@ -94,12 +94,9 @@ cargo test --manifest-path core/Cargo.toml
 npm run build -w app
 cargo build --release --manifest-path core/Cargo.toml
 node app/scripts/browser-host-acceptance.mjs
-node app/scripts/browser-gui-acceptance.mjs
 ```
 
-The last command uses real Codex inference and a fresh `OPENYAK_DATA_DIR` under
-the system temporary directory. It never copies normal OpenYak user data. It
-approves only the isolated test's named browser calls, one request at a time.
+The last command uses a loopback page and a direct MCP client, without a model.
 
 Verified on macOS with installed Chrome:
 

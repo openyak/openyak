@@ -26,6 +26,7 @@ test('Codex work events reach the desktop as categories, without command, commen
       if (!indices.has(key)) indices.set(key, next++)
       forward(part, indices.get(key)!)
     },
+    output() {},
     event(kind, data) {
       if (kind !== 'provider.raw') forward({ type: 'event', kind, data }, next++)
     },

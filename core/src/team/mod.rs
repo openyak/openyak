@@ -13,6 +13,10 @@ macro_rules! localized {
 }
 
 mod action;
+mod archive;
+mod cleanup;
+#[cfg(test)]
+mod contract;
 mod delivery;
 mod invitations;
 mod live;
@@ -39,6 +43,7 @@ use crate::{
 use action::Action;
 use anyhow::{bail, ensure, Context, Result};
 use chrono::Utc;
+pub(crate) use cleanup::{conversation_ended, project_deleted};
 use locale::{english, tr};
 use model::*;
 use proposal::Proposal;
@@ -75,6 +80,7 @@ pub fn schema(c: &Connection) -> Result<()> {
         attempt_id TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL, pending TEXT);
         CREATE INDEX IF NOT EXISTS team_tasks_project ON team_tasks(project_id);",
     )?;
+    c.execute_batch(archive::SCHEMA)?;
     Ok(())
 }
 
@@ -144,7 +150,10 @@ fn load(c: &Connection, id: &str) -> Result<Team> {
 }
 
 fn persist(c: &Connection, t: &mut Team) -> Result<()> {
+    #[cfg(debug_assertions)]
+    debug_assert_eq!(t.unknown_word(), None);
     t.reconcile_steers();
+    archive::trim(c, t)?;
     t.seq += 1;
     let due = t
         .schedules
@@ -182,23 +191,18 @@ fn persist(c: &Connection, t: &mut Team) -> Result<()> {
 }
 
 fn snapshot(ctx: &Ctx, t: &Team) -> Result<Value> {
+    desktop_view(t, &ctx.agents.team_engines())
+}
+
+/// What the desktop reads. Keep app/src/shared/team.ts in step with it.
+fn desktop_view(t: &Team, engines: &[String]) -> Result<Value> {
     let mut v = serde_json::to_value(t)?;
-    v["engines"] = json!(ctx.agents.team_engines());
+    v["engines"] = json!(engines);
     v.as_object_mut().unwrap().remove("meeting_question");
     v.as_object_mut().unwrap().remove("placeholder_name");
     // Retain idempotency for retries, but a withdrawn queue item was never
     // sent. It must not reappear in the chat after refresh or restart.
-    let withdrawn: std::collections::HashSet<_> = t
-        .attempts
-        .iter()
-        .filter(|a| {
-            a.kind == "dialog"
-                && a.call.is_none()
-                && a.status == "cancelled"
-                && a.started_at.is_none()
-        })
-        .map(|a| a.client_id.as_str())
-        .collect();
+    let withdrawn = archive::withdrawn(t);
     if !withdrawn.is_empty() {
         v["messages"].as_array_mut().unwrap().retain(|m| {
             m["role"] != "user"
@@ -254,6 +258,16 @@ fn change<R>(
         .collect();
     let (result, changed) = f(&tx, &mut team)?;
     let project_renamed = changed && adopt_project_title(&tx, &mut team)?;
+    let note = team.events[before..]
+        .iter()
+        .rev()
+        .find(|e| {
+            matches!(
+                e.kind.as_str(),
+                "decision" | "delivered" | "failed" | "digest" | "call"
+            )
+        })
+        .cloned();
     if changed {
         persist(&tx, &mut team)?;
     }
@@ -282,13 +296,7 @@ fn change<R>(
         {
             ctx.agents.team_wake.notify_one();
         }
-        let note = team.events[before..].iter().rev().find(|e| {
-            matches!(
-                e.kind.as_str(),
-                "decision" | "delivered" | "failed" | "digest" | "call"
-            )
-        });
-        ctx.out.notify("team.changed",json!({"project_id":id,"seq":team.seq,"project_renamed":project_renamed,"kind":note.map(|e|e.kind.as_str()),"text":note.map(|e|clip(&e.text,200))}));
+        ctx.out.notify("team.changed",json!({"project_id":id,"seq":team.seq,"project_renamed":project_renamed,"kind":note.as_ref().map(|e|e.kind.as_str()),"text":note.as_ref().map(|e|clip(&e.text,200))}));
     }
     Ok((team, result))
 }
@@ -415,13 +423,21 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         for project in ctx.store.list_projects()? {
             let t = load(&ctx.store.conn.lock().unwrap(), &project.id)?;
             let pending = t.pending_count();
-            list.push(json!({"project_id":t.project_id,"name":project.name,"bots":t.bots,"goals":t.goals,"pending":pending,"ringing":t.calls.iter().any(|c|c.status=="ringing")}));
+            list.push(json!({"project_id":t.project_id,"name":project.name,"bots":t.bots.iter().map(|b|json!({"id":b.id,"archived":b.archived})).collect::<Vec<_>>(),
+                "goals":t.goals.iter().map(|g|json!({"id":g.id,"title":g.title,"objective":clip(g.objective.lines().next().unwrap_or_default(),100),
+                    "status":g.status,"priority":g.priority,"updated_at":g.updated_at})).collect::<Vec<_>>(),"pending":pending,"ringing":t.calls.iter().any(|c|c.status=="ringing")}));
         }
         return Ok(json!(list));
     }
     let id = required(&p, "project_id", 128)?;
     if method == "team.snapshot" {
         return snapshot(ctx, &load(&ctx.store.conn.lock().unwrap(), id)?);
+    }
+    if method == "team.history" {
+        return archive::chat(&ctx.store.conn.lock().unwrap(), id, &p);
+    }
+    if method == "team.goal_history" {
+        return archive::goal(&ctx.store.conn.lock().unwrap(), id, &p);
     }
     if method == "team.diagnostics" {
         let task = required(&p, "task_id", 128)?;
@@ -433,6 +449,9 @@ pub fn rpc(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
     }
     let engines = ctx.agents.team_engines();
     let (t, _) = change(ctx, id, |c, t| {
+        if matches!(method, "dialog.send" | "goal.create") && archive::sent(c, t, &p)? {
+            return Ok(((), false));
+        }
         match method {
             "team.bootstrap" => {
                 let name: String =

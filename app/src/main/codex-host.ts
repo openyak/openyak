@@ -46,6 +46,7 @@ export class CodexHostClient {
           console.error(`[codex app-server] ${String(chunk).trimEnd()}`)
         }
       })
+      child.stdin.on('error', () => {})
       child.once('error', (error) => {
         this.failAll(error)
         reject(error)
@@ -95,7 +96,8 @@ export class CodexHostClient {
     } catch {
       return
     }
-    if (message.id == null) return
+    // Codex numbers its own requests separately. One of those is not an answer.
+    if (message.id == null || message.method !== undefined) return
     const pending = this.pending.get(message.id)
     if (!pending) return
     this.pending.delete(message.id)

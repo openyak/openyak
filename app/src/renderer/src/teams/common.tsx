@@ -34,7 +34,7 @@ export function Avatar({ bot, large }: { bot: Bot; large?: boolean }) {
   )
 }
 
-export function Status({ goal, pending }: { goal: Goal; pending?: boolean }) {
+export function Status({ goal, pending }: { goal: Pick<Goal, 'status'>; pending?: boolean }) {
   return (
     <span className={`tm-badge ${pending ? 'pending' : goal.status}`}>
       {pending ? t('Needs a decision', '待你决定') : goalStatus[goal.status]}

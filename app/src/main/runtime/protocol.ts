@@ -22,6 +22,8 @@ export interface OpenParams {
 }
 export interface RuntimeSink {
   part(key: string, part: Part): void
+  /** Append to the output of a command that is still running. */
+  output(key: string, delta: string): void
   event(type: string, data: unknown, sourceSessionId?: string): void
   request(
     method: 'permission.request' | 'elicitation.request' | 'team.action',
