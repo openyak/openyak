@@ -571,6 +571,8 @@ async function checkConversation() {
   }
   await page.waitForFunction(() => window.probe().quiet)
   if (round) {
+    // Each check needs 225 ms of audio after the speaker's lane closes.
+    await page.waitForFunction(() => window.tailChecks().every((c) => c.status !== 'pending'), null, { timeout: 5000 })
     const checks = await page.evaluate(() => window.tailChecks())
     const normal = checks.filter((c) => c.status !== 'host interruption')
     assert.ok(normal.length >= (interrupt ? 7 : 6), 'Missing per-speaker tail observations')
