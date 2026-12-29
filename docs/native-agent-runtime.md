@@ -175,6 +175,4 @@ ACP falls back to its structured diff/location/rawInput fields and keeps provide
 The shared permission card presents scoped radio choices and one Submit action, with
 a separate cancel action and a duplicate-submit guard. Enter submits only inside the
 form; Escape cancels only while focus is within it. Elicitation styling is unchanged.
-`app/test/permission-preview.html` is an isolated Vite browser fixture using the actual
-component and normalizer. Its callbacks only record decisions; no agent is invoked and
-no permissions are changed. Unit tests separately verify native decision round trips.
+Unit tests verify native decision round trips.

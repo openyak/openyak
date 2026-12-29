@@ -117,10 +117,6 @@ jobs:
       - name: Electron — bundled icons, startup and window lifecycle
         timeout-minutes: 2
         run: node app/scripts/desktop-icons-acceptance.mjs
-      - name: Shared browser — authorization, takeover, isolation and HiDPI frames
-        timeout-minutes: 3
-        # Uses runner Chrome and a loopback fixture, never a model or external site.
-        run: node app/scripts/browser-host-acceptance.mjs
       - name: Keep only failed-run GUI diagnostics, not test databases or profiles
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

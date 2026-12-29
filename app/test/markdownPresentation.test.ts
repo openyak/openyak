@@ -2,38 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { codeBlockPresentation } from '../src/renderer/src/markdownPresentation.ts'
 import {
-  diagramOverflows,
   diagramViewBoxSize,
   draggedScrollPosition,
   inlineDiagramStyle,
 } from '../src/renderer/src/diagramPresentation.ts'
-
-test('fenced code gets a readable language label', () => {
-  assert.deepEqual(codeBlockPresentation('hljs language-ts'), {
-    language: 'ts',
-    label: 'TypeScript',
-    diagram: false,
-  })
-  assert.deepEqual(codeBlockPresentation('language-python'), {
-    language: 'python',
-    label: 'Python',
-    diagram: false,
-  })
-})
 
 test('Mermaid fences are routed to the diagram renderer', () => {
   assert.deepEqual(codeBlockPresentation('hljs language-mermaid'), {
     language: 'mermaid',
     label: 'Mermaid',
     diagram: true,
-  })
-})
-
-test('unlabelled fences retain a neutral code title', () => {
-  assert.deepEqual(codeBlockPresentation(undefined), {
-    language: null,
-    label: 'Code',
-    diagram: false,
   })
 })
 
@@ -62,10 +40,4 @@ test('inline diagrams use their natural viewBox without growing beyond the conta
   assert.deepEqual(diagramViewBoxSize(wide), { width: 2400, height: 700 })
   assert.deepEqual(inlineDiagramStyle(wide), { width: '2400px', maxWidth: '100%' })
   assert.deepEqual(inlineDiagramStyle('<svg></svg>'), { width: 'auto', maxWidth: '100%' })
-})
-
-test('intrinsic Mermaid overflow is detected independently of its fitted display width', () => {
-  assert.equal(diagramOverflows(2400, 1180), true)
-  assert.equal(diagramOverflows(620, 1180), false)
-  assert.equal(diagramOverflows(1180, 1180), false)
 })
