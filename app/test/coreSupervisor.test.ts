@@ -102,6 +102,11 @@ test('a banner in a shell startup file does not end up in PATH', async () => {
     assert.equal(await shellPath(shell), '/opt/tools/bin:/usr/bin:/bin')
     writeFileSync(shell, '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 })
     assert.equal(await shellPath(shell, 100), null)
+    // Like an interactive zsh: it ignores SIGTERM and its child holds the pipe.
+    writeFileSync(shell, "#!/bin/sh\ntrap '' TERM\nsleep 4\n", { mode: 0o755 })
+    const start = Date.now()
+    assert.equal(await shellPath(shell, 100), null)
+    assert.ok(Date.now() - start < 3000)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

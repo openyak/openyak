@@ -1716,6 +1716,26 @@ fn build_output_is_delivered_reviewed_and_never_dropped_silently() -> Result<()>
     };
     assert!(cites("Saved `./.env`.").is_err());
     assert!(cites("Copy .env.example, then open dist/index.html").is_ok());
+    for folder in [".output", ".venv"] {
+        fs::create_dir_all(d.join(folder))?;
+    }
+    fs::write(d.join(".output/report.md"), "result")?;
+    assert!(cites("Report: .output/report.md").is_err());
+    // A command that only runs from such a folder is not a cited result.
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(d.join(".venv/pytest"), "")?;
+    fs::set_permissions(d.join(".venv/pytest"), fs::Permissions::from_mode(0o755))?;
+    assert!(cites("Ran .venv/pytest and node_modules/x/missing").is_ok());
+    fs::remove_dir_all(d.join(".output"))?;
+    fs::remove_dir_all(d.join(".venv"))?;
+    // So does a delivery that is too large to save.
+    let large = d.join("build/app.bin");
+    fs::File::create(&large)?.set_len(300 * 1024 * 1024)?;
+    assert!(cites("dist/index.html")
+        .unwrap_err()
+        .to_string()
+        .contains("256 MB"));
+    fs::remove_file(large)?;
 
     let pending = json!({"action":"deliver","text":"ok","evidence":["dist/index.html"]});
     let first = delivery::capture(&root, &t, &a, &pending)?.unwrap();
@@ -1729,7 +1749,7 @@ fn build_output_is_delivered_reviewed_and_never_dropped_silently() -> Result<()>
             "package.json"
         ]
     );
-    assert_eq!(first.omitted, [".env"]);
+    assert_eq!(first.omitted, [".env", "node_modules"]);
     // A reviewer cannot approve build output that changed after submission.
     fs::write(d.join("dist/index.html"), "changed")?;
     assert_ne!(
@@ -1740,7 +1760,7 @@ fn build_output_is_delivered_reviewed_and_never_dropped_silently() -> Result<()>
     let hash = first.hash.clone();
     delivery::record(&mut t, &a, first)?;
     assert_eq!(t.goals[0].artifacts[0], "dist/index.html");
-    assert_eq!(t.goals[0].omitted, [".env"]);
+    assert_eq!(t.goals[0].omitted, [".env", "node_modules"]);
 
     // The next version starts with everything the owner received.
     let next = root.join("next");
@@ -1831,4 +1851,138 @@ fn goals_stop_at_the_token_limit_and_ignore_cached_context() {
     t.control("goal.resume", &json!({"goal_id":t.goals[0].id}))
         .unwrap();
     assert!(next(&mut t).is_some());
+}
+
+/// A goal of one Bot, awaiting `reviewer`, with its working copy in `root`.
+fn submitted(t: &mut Team, root: &Path, files: &[(&str, &str)]) -> Result<(PathBuf, Attempt)> {
+    use std::fs;
+    assign(t, 2, 1);
+    let a = claim(t);
+    let dir = root
+        .join("team-workspaces")
+        .join(&t.project_id)
+        .join(&t.goals[0].id);
+    for (name, text) in files {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, text)?;
+    }
+    t.goals[0].workspace = dir.to_string_lossy().into_owned();
+    Ok((dir, a))
+}
+
+#[test]
+fn an_approval_still_covers_files_submitted_before_the_update() -> Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(new_id());
+    fs::create_dir_all(&root)?;
+    let root = root.canonicalize()?;
+    for managed in [true, false] {
+        let mut t = setup();
+        t.managed = managed;
+        let (dir, a) = submitted(
+            &mut t,
+            &root,
+            &[("a.txt", "a"), (".gitignore", "x"), ("dist/a.js", "a")],
+        )?;
+        // The digest of a.txt alone, as the previous version stored it.
+        use sha2::{Digest, Sha256};
+        let mut tree = Sha256::new();
+        tree.update(5u64.to_be_bytes());
+        tree.update("a.txt");
+        tree.update(format!("{:x}", Sha256::digest("a")));
+        t.work[0].candidate_hash = format!("{:x}", tree.finalize());
+        let approve = json!({"action":"review","approved":true,"text":"ok"});
+        assert!(delivery::capture(&root, &t, &a, &approve)?.is_some());
+        fs::write(dir.join("a.txt"), "changed")?;
+        let error = delivery::capture(&root, &t, &a, &approve).err().unwrap();
+        assert!(error.is::<delivery::ReviewChanged>());
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn build_output_of_an_imported_project_is_named_but_not_carried_on() -> Result<()> {
+    use std::fs;
+    let root = std::env::temp_dir().join(new_id());
+    fs::create_dir_all(&root)?;
+    let root = root.canonicalize()?;
+    let mut t = setup();
+    let (dir, a) = submitted(
+        &mut t,
+        &root,
+        &[
+            ("package.json", "{}"),
+            ("src/a.ts", "a"),
+            ("dist/a.js", "a"),
+            ("dist/b.js", "b"),
+        ],
+    )?;
+    let deliver = json!({"action":"deliver","text":"ok","evidence":["Open dist/a.js"]});
+    let manifest = delivery::capture(&root, &t, &a, &deliver)?.unwrap();
+    act(&mut t, &a, deliver)?;
+    delivery::record(&mut t, &a, manifest)?;
+    assert_eq!(t.goals[0].artifacts, ["dist/a.js"]);
+    // Building again does not make the delivery look tampered with.
+    fs::write(dir.join("dist/b.js"), "rebuilt")?;
+    delivery::inherit(&root, &t.project_id, &t.goals[0], &root.join("next"))?;
+    assert!(root.join("next/src/a.ts").is_file() && !root.join("next/dist").exists());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn a_long_file_list_starts_with_the_files_people_open() -> Result<()> {
+    let mut t = setup();
+    t.managed = true;
+    let root = std::env::temp_dir().join(new_id());
+    std::fs::create_dir_all(&root)?;
+    let (_, a) = submitted(&mut t, &root.canonicalize()?, &[("report.docx", "a")])?;
+    act(
+        &mut t,
+        &a,
+        json!({"action":"deliver","text":"ok","evidence":["dist/7.js"]}),
+    )?;
+    let mut manifest = delivery::Manifest::default();
+    for i in 0..200 {
+        manifest.files.insert(format!("dist/{i}.js"), "x".into());
+        manifest.omitted.push(format!(".cache-{i}"));
+    }
+    manifest.files.insert("report.docx".into(), "x".into());
+    delivery::record(&mut t, &a, manifest)?;
+    let g = &t.goals[0];
+    assert_eq!(g.artifacts[..2], ["dist/7.js", "report.docx"]);
+    assert_eq!((g.artifacts.len(), g.unlisted), (128, 73));
+    assert_eq!((g.omitted.len(), g.omitted_count), (32, 200));
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn a_stopped_run_counts_what_it_last_reported() {
+    let mut message: crate::store::Message = serde_json::from_value(json!({
+        "id":"m", "task_id":"t", "role":"assistant", "agent":"codex", "created_at":"",
+        "status":"error", "duration_ms":null, "parts":[],
+    }))
+    .unwrap();
+    assert!(runtime::spent(&message, &Value::Null).is_null());
+    message.parts = vec![
+        Part::Event {
+            kind: "usage.updated".into(),
+            data: json!({"tokenUsage":{"total":{"inputTokens":900}},"turnUsage":{"inputTokens":40}}),
+        },
+        Part::Error {
+            message: "stopped".into(),
+        },
+    ];
+    assert_eq!(
+        runtime::spent(&message, &json!({})),
+        json!({"inputTokens":40})
+    );
+    message.usage = Some(json!({"inputTokens":50}));
+    assert_eq!(
+        runtime::spent(&message, &json!({})),
+        json!({"inputTokens":50})
+    );
 }

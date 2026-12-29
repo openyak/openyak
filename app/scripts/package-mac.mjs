@@ -175,7 +175,9 @@ function assemble() {
   const cliVersion = execFileSync(process.execPath, [liveCli, '--version'], { encoding: 'utf8' }).trim()
   assert.equal(cliVersion, 'codex-cli ' + json(join(root, 'app/package.json')).dependencies['@openai/codex'])
   console.log('Bundled Live client:', cliVersion)
-  const scan = spawnSync('grep', ['-arlF', homedir() + '/', resources], {
+  // Codex is copied as published. Its builder's own paths match on CI, where
+  // both machines use the same account name.
+  const scan = spawnSync('grep', ['-arlF', '--exclude-dir=codex-darwin-arm64', homedir() + '/', resources], {
     encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' },
   })
   assert.equal(scan.status, 1, 'Home directory found or scan failed: ' + (scan.stdout || scan.stderr))

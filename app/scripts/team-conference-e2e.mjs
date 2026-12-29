@@ -4,6 +4,7 @@
 // Optional OPENYAK_TEST_ROUND_PCM at the same rate: 大家轮流说说，怎么减少重复下单？每人一句。
 // After that round, OPENYAK_TEST_INTERRUPT_PCM: 等一下，QA，请只说一个最重要的测试。
 // OPENYAK_TEST_STRICT_LATENCY=1 fails after cleanup on overlap or latency >= 1s.
+// OPENYAK_TEST_HANGUP=1 ends the call in the middle of a reply and checks the transcript.
 // OPENYAK_TEST_SILENT_AUDIO=1 separately drops one real downlink turn and tests retry.
 /* global window */
 import assert from 'node:assert/strict'
@@ -461,9 +462,31 @@ try {
     assert.ok((await page.evaluate(() => window.probe())).released, 'Capture restarted after hide')
     console.log('Hidden room released every track and stayed disconnected after restore.')
   }
+  // Hang up while the first speaker is still talking. The question and the
+  // part that was heard must reach the transcript before the call closes.
+  const spoken = process.env.OPENYAK_TEST_HANGUP === '1' && (await snapshot()).lines.length
+  if (spoken !== false) {
+    await page.evaluate((args) => window.playHost(args), question)
+    await page.waitForFunction(() => {
+      const first = window.probe().periods[0]
+      return first && first.last - first.at > 1
+    }, null, { polling: 50, timeout: 45000 })
+  }
   await button('挂断').click()
   await page.waitForFunction(() => window.probe().released)
-  assert.equal((await snapshot()).status, 'ended')
+  await page.waitForFunction(() => !window.document.querySelector('.room-stop'))
+  let ended = await snapshot()
+  for (let i = 0; i < 30 && ended.status !== 'ended'; i++) {
+    await page.waitForTimeout(100)
+    ended = await snapshot()
+  }
+  assert.equal(ended.status, 'ended')
+  if (spoken !== false) {
+    const [asked, answered] = ended.lines.slice(spoken)
+    assert.ok(asked?.text && answered?.text, 'Hanging up lost the last turn')
+    assert.equal(answered.interrupted, true)
+    console.log('Hangup mid-reply saved the question and the part that was heard.')
+  }
   assert.deepEqual(errors, [])
   console.log('Conference ended. Capture, uplinks, peers and audio context released.')
 } catch (e) {

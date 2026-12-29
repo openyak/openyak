@@ -267,15 +267,19 @@ fn finish(ctx: &Ctx, task: &str, params: &Value) -> Result<()> {
         delivery::capture(&data_root(ctx)?, &team, a, &pending)
     })();
     change(ctx, &id, |c, t| {
+        let usage = spent(message, params);
         let Ok(a) = t.active_task(task).cloned() else {
-            return Ok(((), false));
+            // Stopped, timed out or replaced. What it used still counts.
+            let attempt = t
+                .attempts
+                .iter_mut()
+                .find(|a| a.task_id.as_deref() == Some(task) && !a.live() && a.usage.is_null());
+            let counted = attempt.filter(|_| usage.is_object());
+            return Ok(((), counted.map(|a| a.usage = usage).is_some()));
         };
         let attempt = t.attempts.iter_mut().find(|v| v.id == a.id).unwrap();
         attempt.stop("done", "");
-        attempt.usage = message
-            .usage
-            .clone()
-            .unwrap_or_else(|| params["_meta"]["usage"].clone());
+        attempt.usage = usage;
         let mut next = t.clone();
         // An approval cannot cover changed bytes. Use the normal bounded
         // rework path so the owner can resubmit without manual reassignment.
@@ -305,6 +309,30 @@ fn finish(ctx: &Ctx, task: &str, params: &Value) -> Result<()> {
         Ok(((), true))
     })?;
     Ok(())
+}
+
+/// A failed or stopped run has no final usage, only what it reported on the way.
+pub(super) fn spent(message: &TaskMessage, params: &Value) -> Value {
+    let last = || {
+        message.parts.iter().rev().find_map(|part| match part {
+            Part::Event { kind, data } if kind == "usage.updated" => ["turnUsage", "usage"]
+                .iter()
+                .find_map(|key| data.get(key).filter(|value| value.is_object()))
+                .cloned(),
+            _ => None,
+        })
+    };
+    message
+        .usage
+        .clone()
+        .or_else(|| {
+            params["_meta"]
+                .get("usage")
+                .filter(|u| u.is_object())
+                .cloned()
+        })
+        .or_else(last)
+        .unwrap_or_default()
 }
 
 impl Team {

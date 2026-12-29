@@ -28,7 +28,7 @@ The [packager](../app/scripts/package-mac.mjs) writes these files under `app/rel
 
 ### Sign and notarize for distribution
 
-By default the packager uses an ad hoc signature, which only suits the Mac that built the app. To distribute a build, use a Developer ID Application certificate and [`asc`](https://github.com/rudrankriyam/App-Store-Connect-CLI) with an App Store Connect API key in the keychain (`asc auth status`).
+By default the packager uses an ad hoc signature, which only suits the Mac that built the app. To distribute a build, use a Developer ID Application certificate and [`asc`](https://asccli.sh) with an App Store Connect API key in the keychain (`asc auth status`).
 
 ```sh
 OPENYAK_SIGN_IDENTITY="Developer ID Application: <name> (<team>)" npm run package:mac -- --notarize

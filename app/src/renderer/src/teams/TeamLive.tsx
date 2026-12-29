@@ -366,6 +366,7 @@ function CallRoom({
   // receives only the transcript shared by everyone currently present.
   const roomKey = JSON.stringify([call.id, handsFree, members.map((b) => [b.id, b.revision])])
   const { report } = session
+  const ending = useRef(false)
   const [saveSpoken] = useState(() => spokenTurns(
     (method, params) => window.openyak.request<TeamSnapshot>(method, params),
     // Show the words, so they can still be copied or typed into the call.
@@ -888,8 +889,11 @@ function CallRoom({
       }}
       end={() => {
         clearFloor()
+        // Closing the audio hands over what was being said.
         audio.mute()
-        void request('end')
+        if (ending.current) return
+        ending.current = true
+        void saveSpoken.settled().then(() => request('end')).finally(() => { ending.current = false })
       }}
       notices={
         <div className="room-notices">

@@ -229,7 +229,10 @@ export function TeamChat({
   const submitting = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const older = useOlderMessages(data, bot.id, session.report)
-  const messages = [...older.messages, ...data.messages.filter((message) => message.bot_id === bot.id)]
+  const recent = data.messages.filter((message) => message.bot_id === bot.id)
+  // Core can archive messages while an older page is on its way.
+  const shown = new Set(recent.map((message) => message.id))
+  const messages = [...older.messages.filter((message) => !shown.has(message.id)), ...recent]
   const secretary = data.bots.find(b => b.system_role === 'secretary' && !b.paused && !b.archived)
   const welcome = messages.length === 1 && !older.more && messages[0].client_id?.startsWith('welcome:') && !assign
     ? messages[0].text.split('\n\n')

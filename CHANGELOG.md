@@ -26,7 +26,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - OpenYak restarts its local service after a crash and continues, and an error in
   one message no longer empties the window.
 - Long command output no longer slows down the app.
-- Spoken turns are saved when another line reaches the call transcript first.
+- Spoken turns are saved when another line reaches the call transcript first, and
+  when you hang up during a reply.
 - Deleting a project also removes its working copies and deliveries.
 
 ## [2.0.0-alpha.3](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3) — 2026-12-18

@@ -45,3 +45,25 @@ test('a turn that cannot be saved is handed back, not dropped', async () => {
   await save(turn('always busy'))
   assert.deepEqual(lost, ['too late', 'always busy'])
 })
+
+test('hanging up right after a reply still saves it', async () => {
+  const { lines, state, request } = room()
+  const sent: string[] = []
+  const save = spokenTurns((method, params) => {
+    sent.push(method)
+    return request(method, params)
+  }, () => assert.fail('nothing may be lost'), [1, 1, 1])
+  void save(turn('last words'))
+  assert.deepEqual(sent, ['team.call'], 'sent before the hangup can be')
+  void save(turn('and one more'))
+  await save.settled()
+  state.status = 'ended'
+  assert.deepEqual(lines, ['last words', 're: last words', 'and one more', 're: and one more'])
+})
+
+test('a turn that cannot be saved does not keep the call open', async () => {
+  const save = spokenTurns(() => new Promise(() => {}), () => {}, [])
+  await save.settled()
+  void save(turn('stuck'))
+  await save.settled(5)
+})

@@ -23,6 +23,7 @@ export function spokenTurns(
   waits: readonly number[] = [250, 500, 1000, 2000, 4000],
 ) {
   let queue = Promise.resolve()
+  let waiting = 0
   const lines = new Map<string, number>()
   const seen = (turn: Turn, snapshot: TeamSnapshot) => {
     const call = snapshot.calls?.find((item) => item.id === turn.call_id)
@@ -45,8 +46,15 @@ export function spokenTurns(
       }
     }
   }
-  return (turn: Turn) => {
-    queue = queue.then(() => save(turn))
+  const add = (turn: Turn) => {
+    // Send the first turn right away: a hangup can follow in the same event.
+    queue = (waiting++ ? queue.then(() => save(turn)) : save(turn)).finally(() => { waiting-- })
     return queue
   }
+  /** Core takes no more turns after a hangup, so let the last ones arrive. */
+  const settled = (limit = 3000) => {
+    if (!waiting) return Promise.resolve()
+    return Promise.race([queue, new Promise<void>((resolve) => setTimeout(resolve, limit))])
+  }
+  return Object.assign(add, { settled })
 }

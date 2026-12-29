@@ -124,6 +124,8 @@
         "omitted": [
           ".env"
         ],
+        "omitted_count": 40,
+        "unlisted": 2,
         "reviewer_id": "secretary",
         "client_id": "c2",
         "history_archived": true
@@ -146,6 +148,7 @@
         "requires_write": true,
         "review_note": "",
         "candidate_hash": "abc",
+        "candidate_format": 1,
         "version": 1,
         "rework": 0,
         "depends_on": []

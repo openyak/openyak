@@ -58,13 +58,32 @@ fn detach(dir: &Path) {
 
 fn erase(dirs: &[PathBuf; 2]) {
     for dir in dirs.iter().filter(|dir| own(dir)) {
+        let mut left = false;
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                detach(&entry.path());
+            let (path, name) = (entry.path(), entry.file_name());
+            if name == DELETED {
+                continue;
+            }
+            let removed = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                detach(&path);
+                if path.exists() {
+                    fs::remove_dir_all(path)
+                } else {
+                    Ok(())
+                }
+            } else {
+                fs::remove_file(path)
+            };
+            if let Err(e) = removed {
+                warn!("remove project files: {e}");
+                left = true;
             }
         }
-        if let Err(e) = fs::remove_dir_all(dir) {
-            warn!("remove project files: {e}");
+        // The marker goes last. While it is there, the next start tries again.
+        if !left {
+            if let Err(e) = fs::remove_dir_all(dir) {
+                warn!("remove project files: {e}");
+            }
         }
     }
 }
@@ -200,8 +219,17 @@ fn deleting_a_project_removes_its_copies_and_the_worktree_entry_only() -> Result
     conversation_ended(&talk, "team-2");
     assert!(Path::new(&copy).is_dir() && !Path::new(&talk).exists());
 
-    // An interrupted deletion completes at the next start.
+    // A deletion that could not finish keeps its marker for the next start.
+    use std::os::unix::fs::PermissionsExt;
+    let locked = Path::new(&copy).with_file_name("locked");
+    fs::create_dir(&locked)?;
+    fs::write(locked.join("a"), "")?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555))?;
     fs::write(root.join("team-workspaces/p").join(DELETED), "")?;
+    sweep(&root);
+    assert!(!Path::new(&copy).exists() && locked.join("a").is_file());
+    assert!(root.join("team-workspaces/p").join(DELETED).is_file());
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
     sweep(&root);
     assert!(!root.join("team-workspaces/p").exists());
     assert!(Path::new(&other).is_dir() && !Path::new(&lost).exists());

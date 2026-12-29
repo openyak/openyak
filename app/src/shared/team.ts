@@ -82,6 +82,10 @@ export interface Goal {
   delivery_hash?: string
   /** Hidden, private or linked files left out of this delivery. */
   omitted?: string[]
+  /** How many were left out, when `omitted` names only the first ones. */
+  omitted_count?: number
+  /** Delivered files that `artifacts` does not name. */
+  unlisted?: number
   reviewer_id: string | null
   /** Runs and events were archived. Read them with team.goal_history. */
   history_archived?: boolean
@@ -100,6 +104,7 @@ export interface WorkItem {
   review_note?: string
   requires_write?: boolean
   candidate_hash?: string
+  candidate_format?: number
   rework: number
   depends_on: string[]
 }

@@ -1,8 +1,8 @@
 use super::*;
 use std::{fs, process::Command};
 
-/// Which files belong in a copy. Everything left out is reported to the caller,
-/// so a delivery can never lose a file without saying so.
+/// Which files belong in a copy. A delivery reports what it leaves out, apart
+/// from caches, so it can never lose a file without saying so.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Filter {
     /// A user's folder. Skip compiled output next to a build manifest.
@@ -72,6 +72,13 @@ fn disposable(parent: &Path, name: &str, filter: Filter) -> bool {
                     "build.gradle.kts",
                     "Makefile",
                     "pubspec.yaml",
+                    "Cargo.toml",
+                    "go.mod",
+                    "meson.build",
+                    "settings.gradle",
+                    "settings.gradle.kts",
+                    "composer.json",
+                    "Package.swift",
                 ],
             ),
         },
@@ -89,7 +96,7 @@ fn hidden(name: &str, filter: Filter) -> bool {
 pub(super) enum Entry {
     Dir,
     File,
-    /// Private, hidden or linked. Never copied.
+    /// Private, hidden, linked or installed. Never copied.
     Withheld,
 }
 
@@ -107,6 +114,9 @@ pub(super) fn walk(
         let kind = e.file_type()?;
         let n = name.to_string_lossy();
         if (kind.is_dir() || filter == Filter::Legacy) && disposable(from, &n, filter) {
+            if filter == Filter::Delivery && n != "__pycache__" {
+                visit(&e.path(), Entry::Withheld)?;
+            }
             continue;
         }
         // Finder metadata and Git's own data are never part of the work.
@@ -158,6 +168,9 @@ pub(super) fn ensure_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Bytes and entries in one copy.
+pub(super) const COPY_LIMIT: (u64, usize) = (256 * 1024 * 1024, 20_000);
+
 pub(super) fn copy_dir<T>(
     from: &Path,
     temp: &Path,
@@ -165,22 +178,17 @@ pub(super) fn copy_dir<T>(
     publish: impl FnOnce(&Path) -> Result<T>,
 ) -> Result<T> {
     fs::create_dir(temp)?;
-    let result = walk(
-        from,
-        filter,
-        &mut (256 * 1024 * 1024, 20_000),
-        &mut |src, entry| {
-            let dest = temp.join(src.strip_prefix(from)?);
-            match entry {
-                Entry::Dir => fs::create_dir(dest)?,
-                Entry::File => {
-                    fs::copy(src, dest)?;
-                }
-                Entry::Withheld => {}
+    let result = walk(from, filter, &mut COPY_LIMIT.clone(), &mut |src, entry| {
+        let dest = temp.join(src.strip_prefix(from)?);
+        match entry {
+            Entry::Dir => fs::create_dir(dest)?,
+            Entry::File => {
+                fs::copy(src, dest)?;
             }
-            Ok(())
-        },
-    )
+            Entry::Withheld => {}
+        }
+        Ok(())
+    })
     .and_then(|()| publish(temp));
     if result.is_err() {
         let _ = fs::remove_dir_all(temp);

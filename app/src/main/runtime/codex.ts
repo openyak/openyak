@@ -24,7 +24,8 @@ const outputLimit = 200_000
 export function clipOutput(text: string) {
   if (text.length <= outputLimit) return text
   const head = text.slice(0, outputLimit / 4), tail = text.slice(-outputLimit * 3 / 4)
-  return `${head}\n… ${text.length - head.length - tail.length} characters omitted …\n${tail}`
+  // A cut can split an emoji. Core rejects JSON with half of one.
+  return `${head}\n… ${text.length - head.length - tail.length} characters omitted …\n${tail}`.toWellFormed()
 }
 
 export class CodexDriver implements NativeDriver {
@@ -477,7 +478,7 @@ export class CodexDriver implements NativeDriver {
         Object.entries(a).map(([key, n]) => [key, Number(n) - (Number(b[key]) || 0)]))
       this.usedBefore ??= minus(object(total), object(last))
       this.usage = minus(object(total), this.usedBefore)
-      this.sink.event('usage.updated', p)
+      this.sink.event('usage.updated', { ...p, turnUsage: this.usage })
     }
     if (method === 'turn/plan/updated') this.sink.event('plan.updated', p)
   }
@@ -500,7 +501,7 @@ export class CodexDriver implements NativeDriver {
     if (this.streaming && this.streaming.key !== key) this.flushStream()
     if (typeof value === 'string') {
       const output = (this.streaming?.output ?? '') + value
-      this.streaming = { key, output: output.length > outputLimit ? output.slice(-outputLimit) : output }
+      this.streaming = { key, output: output.length > outputLimit ? output.slice(-outputLimit).toWellFormed() : output }
     } else {
       const changed = this.parts.get(key)?.type !== value.type
       this.parts.set(key, value)

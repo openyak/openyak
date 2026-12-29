@@ -92,6 +92,7 @@ test('a very long result keeps its start and its end', () => {
   assert.equal(clipOutput('short'), 'short')
   const text = clipOutput('START' + 'x'.repeat(500_000) + 'END')
   assert.ok(text.length < 201_000 && text.startsWith('START') && text.endsWith('END'))
+  for (const shift of ['', 'x']) assert.ok(clipOutput(shift + '🐂'.repeat(200_000)).isWellFormed())
 })
 test('Codex reconciles streaming text with authoritative completion and preserves phase', () => {
   const h = harness(),

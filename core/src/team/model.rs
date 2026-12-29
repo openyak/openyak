@@ -135,11 +135,19 @@ pub(super) struct Goal {
     // Hidden, private or linked files that were not delivered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<String>,
+    // `omitted` and `artifacts` name a limited number of files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub omitted_count: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unlisted: usize,
     pub reviewer_id: Option<String>,
     pub client_id: String,
     // Runs and events of this closed goal are read on request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub history_archived: bool,
+}
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 impl Goal {
     pub fn closed(&self) -> bool {
@@ -169,6 +177,8 @@ pub(super) struct Work {
     pub review_note: String,
     #[serde(default)]
     pub candidate_hash: String,
+    #[serde(default)]
+    pub candidate_format: u8,
     pub version: u64,
     pub rework: usize,
     pub depends_on: Vec<String>,

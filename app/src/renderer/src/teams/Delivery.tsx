@@ -98,6 +98,7 @@ export function Delivery({ session, goal, onContinue }: Props & { onContinue?: (
   const renderFile = (path: string) => (
     <FileRow key={path} path={path} session={session} goal={goal} />
   )
+  const omitted = goal.omitted_count ?? goal.omitted?.length ?? 0
   return (
     <section className="tm-delivery" aria-label={t('Deliverables', '交付成果')}>
       <div className="tm-row">
@@ -141,12 +142,17 @@ export function Delivery({ session, goal, onContinue }: Props & { onContinue?: (
           )}
         </div>
       )}
+      {!!goal.unlisted && (
+        <p className="tm-sub">
+          {t(`${goal.unlisted} more ${goal.unlisted === 1 ? 'file is' : 'files are'} in the delivery folder.`, `交付文件夹里还有 ${goal.unlisted} 个文件未在此列出。`)}
+        </p>
+      )}
       {!!goal.omitted?.length && (
         <details className="tm-details">
-          <summary>{t(`${goal.omitted.length} ${goal.omitted.length === 1 ? 'file' : 'files'} not included`, `${goal.omitted.length} 个文件未包含`)}</summary>
+          <summary>{t(`${omitted} ${omitted === 1 ? 'item' : 'items'} not included`, `${omitted} 项未包含`)}</summary>
           <p className="tm-sub">
-            {t('Hidden files, private files and links stay in the working copy: ', '隐藏文件、私密文件和链接只保留在工作副本中：')}
-            {goal.omitted.join(t(', ', '、'))}
+            {t('Hidden files, private files, installed packages and links stay in the working copy: ', '隐藏文件、私密文件、依赖包和链接只保留在工作副本中：')}
+            {goal.omitted.join(t(', ', '、'))}{omitted > goal.omitted.length ? '…' : ''}
           </p>
         </details>
       )}
