@@ -130,33 +130,3 @@ export class LiveInput {
     return cleanTranscript(phrase)
   }
 }
-
-// Live can finish a muted acknowledgement after the member's answer arrives.
-// Appending during that turn can merge both transcripts or swallow the answer.
-// Keep the gate closed until the old turn has explicitly finished.
-export class ReadbackQueue {
-  private active = false
-  private pending = ''
-
-  get inProgress() {
-    return this.active
-  }
-
-  request(text: string) {
-    if (!this.active) return text
-    this.pending = text
-    return ''
-  }
-
-  assistant(done: boolean) {
-    this.active = !done
-    if (!done) return ''
-    const next = this.pending
-    this.pending = ''
-    return next
-  }
-
-  cancel() {
-    this.pending = ''
-  }
-}

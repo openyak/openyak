@@ -16,17 +16,17 @@ Workflow: [`.github/workflows/v2.yml`](../.github/workflows/v2.yml).
 | Recovery in Electron | Long chats that cannot be read back, a Core crash that needs an app restart, one broken message emptying the window, and files left after deleting a project |
 | Team Live in Electron with local fixtures | Lost calendar invitations, misrouted steering, broken participant handoffs and missing minutes after restart |
 | Real Electron desktop shell | Missing bundled icons, invalid menu-bar resources, window reopen/cleanup failures and app startup failures |
-| Real Chrome + browser host + MCP client | Missing authorization, cross-task browser access, takeover not blocking the agent, input not reaching the shared page, wrong HiDPI pixels and stale frames |
 
 The team smoke test runs the production renderer and uses a deterministic local CLI.
 It checks upgrade behavior with historical transcripts, restart, Bot conversations,
-settings and project controls. The browser test uses a loopback page
-and a direct MCP client: it proves host behavior, not model tool-selection ability.
+settings and project controls.
 
 The existing fast tests run as a suite (normally under a second for the App). Do
 not add coverage-percentage gates, source-text assertions, class-name snapshots,
 or duplicate platform jobs merely to increase the count. Add a regression test
-when it protects a concrete contract or reproduces a real failure.
+when it protects a concrete contract or reproduces a real failure. Delete a test when
+only the test uses the code, when it repeats a constant from the source, or when
+another test already fails for the same reason.
 
 ## Triggers and cost
 
@@ -62,6 +62,8 @@ This change does not itself modify repository branch-protection settings.
   Desktop feature parity: not established by these checks.
 - PDF/DOCX end-to-end rendering and full multi-agent workflows are not covered by
   the current Electron smoke flow; helper/contract tests are not a substitute.
+- Shared browser host: the current app has no way to open it. Run
+  `node app/scripts/browser-host-acceptance.mjs` when changing that code.
 - Installer signing, release publishing, v1 Tauri builds, arbitrary coverage
   thresholds, and network-based dependency-audit gates are not part of this workflow.
 
@@ -89,7 +91,6 @@ node app/scripts/desktop-icons-acceptance.mjs
 node app/scripts/browser-host-acceptance.mjs
 ```
 
-Chrome is provided by the [macOS hosted runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md);
-install it locally for the browser check. The test creates an isolated headless
+The browser check needs Chrome installed. It creates an isolated headless
 session, not a user's regular Chrome profile. If a hosted image/toolchain changes,
 report it as an infrastructure failure rather than silently skipping a check.

@@ -16,10 +16,6 @@ function publicContext(call: TeamCall, members: Bot[], speaker?: Bot) {
   }
 }
 
-export function roomContext(call: TeamCall, members: Bot[], speaker?: Bot) {
-  return JSON.stringify(publicContext(call, members, speaker))
-}
-
 export function asksToSchedule(question: string) {
   return /约.{0,6}会|安排.{0,16}会|开个?会|召集|拉.{0,12}会|schedule|book a (call|meeting)/i.test(question)
 }

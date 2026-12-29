@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Bot, TeamCall } from '../src/shared/team.ts'
-import { roomContext, conversationalSpeaker } from '../src/renderer/src/teams/liveRoom.ts'
+import type { Bot } from '../src/shared/team.ts'
+import { conversationalSpeaker } from '../src/renderer/src/teams/liveRoom.ts'
 import { addressed, isInterruptionOnly, localMinute } from '../src/renderer/src/teams/callRouting.ts'
 import { floor } from '../src/renderer/src/teams/discussion.ts'
 
@@ -12,7 +12,6 @@ import {
   transcriptGrace,
   LiveInput,
   Readback,
-  ReadbackQueue,
 } from '../src/renderer/src/teams/liveTranscript.ts'
 
 const bots = [
@@ -176,21 +175,6 @@ test('a resumed mic segment preserves group routing across a mid-question pause'
   assert.equal(input.done('QA？'), 'QA？')
 })
 
-test('a muted Live turn cannot consume or prefix the requested member reply', () => {
-  const queue = new ReadbackQueue()
-  assert.equal(queue.request('first'), 'first')
-  assert.equal(queue.assistant(false), '')
-  assert.equal(queue.request('member'), '')
-  assert.equal(queue.assistant(false), '')
-  assert.equal(queue.assistant(true), 'member')
-  assert.equal(queue.assistant(true), '')
-  queue.assistant(false)
-  queue.request('cancelled')
-  queue.cancel()
-  assert.equal(queue.assistant(true), '')
-  assert.equal(queue.request('next'), 'next')
-})
-
 test('native speech follows the opening address and the current participant for follow-ups', () => {
   const [pm, dev, other] = bots.map((b) => ({ ...b, engine: 'codex' as const, model: '' }))
   assert.equal(conversationalSpeaker('开发，如何避免重复付款？', [pm, dev], pm), dev)
@@ -205,24 +189,6 @@ test('native speech follows the opening address and the current participant for 
     const member = { ...pm, ...patch } as Bot
     assert.equal(conversationalSpeaker('乔安，怎么提示？', [member], member), undefined)
   }
-})
-
-test('rejoining Live uses only common recent speech, participant names and roles', () => {
-  const pm = { ...bots[0], brief: 'private' }
-  const call = {
-    topic: 'Refund',
-    members: [{ from: 0 }, { from: 1 }],
-    lines: [
-      { name: 'Owner', text: 'before' },
-      { name: 'PM', text: 'after' },
-    ],
-  } as TeamCall
-  assert.deepEqual(JSON.parse(roomContext(call, [pm], pm)), {
-    topic: 'Refund',
-    participants: [['乔安', 'PM']],
-    selected: '乔安',
-    discussion: [['PM', 'after']],
-  })
 })
 
 test('opening Mandarin names accept complete spoken pinyin without matching fragments', () => {

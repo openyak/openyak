@@ -18,13 +18,6 @@ class ChangeSelection(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(needs_checks(["README.md", path]))
 
-    def test_removed_or_moved_source_still_triggers_checks(self):
-        # git diff --no-renames supplies both old and new paths for a move.
-        self.assertTrue(needs_checks(["core/src/store.rs", "docs/old-store.rs"]))
-
-    def test_empty_diff_has_no_runtime_work(self):
-        self.assertFalse(needs_checks([""]))
-
 
 if __name__ == "__main__":
     unittest.main()

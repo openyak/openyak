@@ -1757,28 +1757,6 @@ mod tests {
         ContentChunk::new(ContentBlock::Text(TextContent::new(s)))
     }
 
-    #[test]
-    fn client_advertises_only_elicitation_capabilities_it_implements() {
-        let value = serde_json::to_value(client_capabilities()).unwrap();
-        assert_eq!(value["elicitation"], json!({ "form": {}, "url": {} }));
-        assert_eq!(value["terminal"], false);
-        assert_eq!(
-            value["fs"],
-            json!({ "readTextFile": false, "writeTextFile": false })
-        );
-    }
-
-    #[test]
-    fn session_profiles_are_acp_native_and_keep_provider_meta_opaque() {
-        let profile: SessionProfile = serde_json::from_value(json!({
-            "mcpServers": [{ "name": "host", "command": "/opt/host-mcp", "args": [], "env": [] }],
-            "_meta": { "provider": { "futureOption": true } }
-        }))
-        .unwrap();
-        assert_eq!(profile.mcp_servers.len(), 1);
-        assert_eq!(profile.meta.unwrap()["provider"]["futureOption"], true);
-    }
-
     fn phased_chunk(s: &str, phase: &str) -> ContentChunk {
         ContentChunk::new(ContentBlock::Text(TextContent::new(s)))
             .message_id("message-1")

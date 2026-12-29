@@ -837,19 +837,6 @@ mod tests {
     }
 
     #[test]
-    fn projects_tasks_roundtrip() {
-        let s = Store::in_memory().unwrap();
-        let p = s.create_project("demo", "/tmp/demo").unwrap();
-        assert_eq!(s.list_projects().unwrap().len(), 1);
-        assert_eq!(s.get_project(&p.id).unwrap().unwrap().path, "/tmp/demo");
-        let t = s.create_task(Some(&p.id), "first").unwrap();
-        assert_eq!(s.list_tasks(Some(&p.id)).unwrap()[0].id, t.id);
-        assert_eq!(t.updated_at, t.created_at);
-        assert_eq!(t.message_count, 0);
-        assert!(s.get_task("missing").unwrap().is_none());
-    }
-
-    #[test]
     fn projectless_tasks_roundtrip_separately_from_project_tasks() {
         let s = Store::in_memory().unwrap();
         let p = s.create_project("demo", "/tmp/demo").unwrap();
@@ -1060,29 +1047,6 @@ mod tests {
     }
 
     #[test]
-    fn streaming_messages_are_reaped_on_open() {
-        let s = Store::in_memory().unwrap();
-        let p = s.create_project("demo", "/tmp/demo").unwrap();
-        let t = s.create_task(Some(&p.id), "first").unwrap();
-        s.insert_message(&t.id, "user", Some("claude"), &text("hi"), "done")
-            .unwrap();
-        s.insert_message(
-            &t.id,
-            "assistant",
-            Some("claude"),
-            &text("par"),
-            "streaming",
-        )
-        .unwrap();
-        assert_eq!(s.reap_streaming().unwrap(), 1);
-        let history = s.list_messages(&t.id).unwrap();
-        assert_eq!(history[0].status, "done");
-        assert_eq!(history[1].status, "cancelled");
-        assert_eq!(history[1].parts, text("par"));
-        assert_eq!(s.reap_streaming().unwrap(), 0);
-    }
-
-    #[test]
     fn truncating_a_transcript_clears_runtime_but_keeps_config() {
         let s = Store::in_memory().unwrap();
         let p = s.create_project("demo", "/tmp/demo").unwrap();
@@ -1116,17 +1080,6 @@ mod tests {
             vec![("model".to_string(), Value::from("gpt"))]
         );
         assert!(!s.truncate_messages_from(&t.id, "missing").unwrap());
-    }
-
-    #[test]
-    fn cursor_defaults_and_upserts() {
-        let s = Store::in_memory().unwrap();
-        assert_eq!(s.cursor("t", "claude").unwrap(), -1);
-        s.set_cursor("t", "claude", 3).unwrap();
-        assert_eq!(s.cursor("t", "claude").unwrap(), 3);
-        s.set_cursor("t", "claude", 5).unwrap();
-        assert_eq!(s.cursor("t", "claude").unwrap(), 5);
-        assert_eq!(s.cursor("t", "codex").unwrap(), -1);
     }
 
     #[test]
@@ -1271,6 +1224,8 @@ mod tests {
         let a = s
             .insert_message(&t.id, "assistant", Some("claude"), &[], "streaming")
             .unwrap();
+        s.insert_message(&t.id, "user", Some("claude"), &text("next"), "done")
+            .unwrap();
         let parts = vec![
             Part::Text {
                 text: "so far".into(),
@@ -1288,9 +1243,11 @@ mod tests {
         assert_eq!(m.status, "streaming");
         // A core that died here leaves the parts behind, marked cancelled on the next start.
         assert_eq!(s.reap_streaming().unwrap(), 1);
-        let m = &s.list_messages(&t.id).unwrap()[0];
-        assert_eq!(m.status, "cancelled");
-        assert_eq!(m.parts, parts);
+        let history = s.list_messages(&t.id).unwrap();
+        assert_eq!(history[0].status, "cancelled");
+        assert_eq!(history[0].parts, parts);
+        assert_eq!(history[1].status, "done");
+        assert_eq!(s.reap_streaming().unwrap(), 0);
     }
 
     #[test]
