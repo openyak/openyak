@@ -4,6 +4,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## [2.0.0-alpha.4](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.4) — 2026-12-28
+
 ### Added
 
 - Load earlier messages at the top of a long chat, and read the full history
@@ -18,7 +20,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   separately and loaded when you open them.
 - Permission and question cards follow the app language.
 - The Mac app contains one copy of Codex instead of two.
-- The packager can sign with a Developer ID and notarize the app and disk image.
+- The Mac app and disk image are signed with a Developer ID and notarized by Apple.
 
 ### Fixed
 
