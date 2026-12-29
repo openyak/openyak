@@ -1,6 +1,6 @@
 # Build the OpenYak alpha for macOS
 
-[Download the DMG or ZIP](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3) for a Mac with Apple silicon running macOS 13 or later. The app is ad hoc signed and has not been notarized by Apple. macOS may prevent the downloaded app from opening. To build from source, follow the steps below.
+[Download the DMG or ZIP](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.4) for a Mac with Apple silicon running macOS 13 or later. The app is signed with a Developer ID and notarized by Apple, starting with 2.0.0-alpha.4. To build from source, follow the steps below.
 
 ## Build and verify
 

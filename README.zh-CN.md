@@ -5,14 +5,14 @@
 <p align="center"><a href="https://open-yak.com/media/team.mp4">观看 32 秒英文团队协作短片</a></p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.3/OpenYak-2.0.0-alpha.3-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
+  <a href="README.md">English</a> · <a href="https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.4/OpenYak-2.0.0-alpha.4-mac-arm64.dmg">下载 Mac 版</a> · <a href="#本地运行">本地运行</a> · <a href="docs/packaging.md">macOS 打包与安装</a> · <a href="docs/team-usage.zh-CN.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
 
 **OpenYak 是一款在桌面上管理 Bot 团队的应用。** 给项目起个名字，就能和负责人对话。她可以按需组队、分派工作、安排独立验收，再把成果交回给你。秘书会提醒你哪些事需要拍板。
 
 <p align="center"><img src="docs/images/team-lead.png" width="100%" alt="林岚交付牛奶补货计算器，独立验收通过。右侧显示两项工作已完成，底部可以继续迭代。" /></p>
 
-<p align="center"><sub>v2.0.0-alpha.3 · Apple 芯片 Mac · macOS 13 或更高版本 · Codex CLI · 默认英文，支持简体中文 · <a href="LICENSE">Apache-2.0</a></sub></p>
+<p align="center"><sub>v2.0.0-alpha.4 · Apple 芯片 Mac · macOS 13 或更高版本 · Codex CLI · 默认英文，支持简体中文 · <a href="LICENSE">Apache-2.0</a></sub></p>
 
 ## 一家咖啡店，三条消息，两版交付
 
@@ -72,7 +72,7 @@
 
 ## 本地运行
 
-[下载 Apple 芯片 Mac 版 DMG（macOS 13 或更高版本）](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.3/OpenYak-2.0.0-alpha.3-mac-arm64.dmg)，打开后将 OpenYak 拖入「应用程序」。[发布页](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.3)提供 ZIP 和 SHA-256 校验值。这是本地临时签名的预发布版，未经 Apple 公证。macOS 可能阻止打开下载的应用，也可[从源码构建](docs/packaging.md)。
+[下载 Apple 芯片 Mac 版 DMG（macOS 13 或更高版本）](https://github.com/openyak/openyak/releases/download/v2.0.0-alpha.4/OpenYak-2.0.0-alpha.4-mac-arm64.dmg)，打开后将 OpenYak 拖入「应用程序」。[发布页](https://github.com/openyak/openyak/releases/tag/v2.0.0-alpha.4)提供 ZIP 和 SHA-256 校验值。这是预发布版，已签名并通过 Apple 公证。也可[从源码构建](docs/packaging.md)。
 
 安装包内置 Codex CLI，沿用本机登录，项目数据与开发版分开。
 
